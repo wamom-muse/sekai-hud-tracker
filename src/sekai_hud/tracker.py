@@ -74,6 +74,7 @@ class Tracker:
     _breaks_noted: set = field(default_factory=set)
     _last_slow_check: float = 0.0
     _was_playing: bool = False
+    _pending_song: dict | None = None
     _result_seen: bool = False
     _result_gone_checks: int = 0
     _other_since: float | None = None
@@ -161,15 +162,27 @@ class Tracker:
 
         song = recognize_song(warped, self.song_db)
         if song is not None:
-            if self.song is None or song["title"] != self.song["title"] \
-                    or self.state == "result":
+            same = (self.song is not None
+                    and song["title"] == self.song["title"]
+                    and song["difficulty"] == self.song.get("difficulty")
+                    and self.state != "result")
+            if same:
+                self._pending_song = None
+            elif self._pending_song is not None \
+                    and song["title"] == self._pending_song["title"] \
+                    and song["difficulty"] == self._pending_song["difficulty"]:
+                # Same jacket+difficulty on two consecutive checks:
+                # accept.  Single-frame false matches never update.
+                self._pending_song = None
                 self._new_song(song)
-            elif self.song.get("difficulty") is None:
-                self.song = song
+            else:
+                self._pending_song = song
+                return
             self.visible = True
             self._other_since = None
             self.state = "waiting"
             return
+        self._pending_song = None
 
         gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
         roi = gray[800:1050, 200:700]
