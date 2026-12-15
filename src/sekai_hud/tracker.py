@@ -42,6 +42,7 @@ class Tracker:
     song: dict | None = None  # filled by jacket recognition (not yet)
     _samples: deque = field(default_factory=deque)  # (t, scores, width)
     _processed_until: float = -1.0
+    _breaks_noted: set = field(default_factory=set)
     _last_result_check: float = 0.0
     _was_playing: bool = False
 
@@ -51,6 +52,7 @@ class Tracker:
         self.result = None
         self._samples.clear()
         self._processed_until = -1.0
+        self._breaks_noted.clear()
         self._was_playing = False
 
     # -- per-frame entry point -------------------------------------------
@@ -88,6 +90,13 @@ class Tracker:
         times = [s[0] for s in self._samples]
         widths = [s[2] for s in self._samples]
         resets = find_resets(times, widths)
+        for r in resets:
+            # FC/AP end on combo breaks, not on word detections.  Only
+            # note breaks inside the processed window, once each.
+            key = round(r, 2)
+            if r <= horizon and key not in self._breaks_noted:
+                self._breaks_noted.add(key)
+                self.counter.note_combo_break()
         for t, scores, _ in self._samples:
             if self._processed_until < t <= horizon:
                 scores = dict(scores)
@@ -120,11 +129,16 @@ class Tracker:
         values = {label: c["value"] for label, c in counts.items()}
         if any(v is None for v in values.values()):
             return
-        self.result = {
+        candidate = {
             "counts": values,
             "point_loss": point_loss(values),
             "min_score": min(c["min_score"] for c in counts.values()),
         }
+        # The result screen is re-read every second; keep the most
+        # confident read instead of letting a later, worse frame
+        # (hand passing over, transition) overwrite it.
+        if self.result is None or candidate["min_score"] > self.result["min_score"]:
+            self.result = candidate
         self.state = "result"
 
     # -- overlay state ------------------------------------------------------

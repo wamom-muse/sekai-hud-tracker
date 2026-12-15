@@ -81,17 +81,28 @@ class EventCounter:
     """Turn per-sample label scores into judgment events.
 
     A sample is labelled when the best word clears ``threshold`` and beats
-    the runner-up by ``margin``.  An event fires when the label changes to
-    a non-PERFECT word, with a refractory period so one long display is
-    not counted repeatedly.  AP ends at the first GREAT-or-worse event,
-    FC ends at the first BAD/MISS event.
+    the runner-up by ``margin``.  An event fires when the label changes,
+    with a refractory period so one long display is not counted repeatedly.
+
+    AP/FC state is deliberately more conservative than the counts: a
+    single weak detection must not declare "AP over" on stream.  AP ends
+    only on a confirmed GREAT-or-worse (``ap_confirm_samples`` consecutive
+    samples of the same label clearing a higher bar) or on a combo break.
+    FC ends only on a combo break (``note_combo_break``), never on a
+    BAD/MISS word detection alone -- combo state is the ground truth
+    for FC, and word templates false-fire on note shapes.
     """
 
     def __init__(self, threshold: float = 0.55, margin: float = 0.03,
-                 refractory_samples: int = 4):
+                 refractory_samples: int = 4,
+                 ap_threshold: float = 0.60, ap_margin: float = 0.05,
+                 ap_confirm_samples: int = 2):
         self.threshold = threshold
         self.margin = margin
         self.refractory = refractory_samples
+        self.ap_threshold = ap_threshold
+        self.ap_margin = ap_margin
+        self.ap_confirm_samples = ap_confirm_samples
         self.counts = {label: 0 for label in LABELS}
         self.events: list[tuple[float, str]] = []
         self.ap_alive = True
@@ -99,6 +110,13 @@ class EventCounter:
         self._prev: str | None = None
         self._last_event_sample = -10**9
         self._sample = 0
+        self._ap_streak_label: str | None = None
+        self._ap_streak = 0
+
+    def note_combo_break(self) -> None:
+        """A combo break ends both AP and FC, whatever the words said."""
+        self.ap_alive = False
+        self.fc_alive = False
 
     def feed(self, t: float, scores: dict[str, float]) -> str | None:
         self._sample += 1
@@ -115,10 +133,22 @@ class EventCounter:
             self.events.append((round(t, 2), label))
             self._last_event_sample = self._sample
             fired = label
-            if label != "PERFECT":
-                self.ap_alive = False
-            if label in ("BAD", "MISS"):
-                self.fc_alive = False
         if label is not None:
             self._prev = label
+        # Conservative AP confirmation, independent of event counting.
+        if (
+            best != "PERFECT"
+            and scores[best] >= self.ap_threshold
+            and scores[best] - runner_up >= self.ap_margin
+        ):
+            if best == self._ap_streak_label:
+                self._ap_streak += 1
+            else:
+                self._ap_streak_label = best
+                self._ap_streak = 1
+            if self._ap_streak >= self.ap_confirm_samples:
+                self.ap_alive = False
+        else:
+            self._ap_streak_label = None
+            self._ap_streak = 0
         return fired

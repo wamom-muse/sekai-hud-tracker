@@ -88,6 +88,8 @@ def count_events(samples: list, threshold: float) -> tuple[EventCounter, list]:
     widths = [w for _, _, w in samples]
     resets = find_resets(times, widths)
     counter = EventCounter(threshold=threshold)
+    for r in resets:
+        counter.note_combo_break()
     for t, scores, _ in samples:
         scores = dict(scores)
         if not near_reset(t, resets):

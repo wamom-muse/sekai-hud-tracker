@@ -5,9 +5,8 @@ once from a reference result screenshot, so users do not have to supply
 ``--result-ref`` / ``--known-counts`` at startup.  (Rendered text with a
 generic font was tried first and matched far too weakly.)
 
-Known gap: digit templates for 5 and 7 are missing because neither
-appeared in the reference screenshot.  Result counts containing those
-digits will be misread until a reference containing them is extracted.
+Digit templates cover 0-9 (5 and 7 were added from a second reference
+screenshot whose counts/score contained them).
 """
 
 from __future__ import annotations
