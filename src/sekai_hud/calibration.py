@@ -67,23 +67,28 @@ class Calibration:
             crop, m, (int(CANONICAL_W * scale), int(CANONICAL_H * scale))
         )
 
-    def save(self, path: str | Path) -> None:
-        data = {
+    def to_dict(self) -> dict:
+        return {
             "homography": self.homography.tolist(),
             "inliers": self.inliers,
             "matches": self.matches,
             "canonical_size": [CANONICAL_W, CANONICAL_H],
         }
-        Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     @classmethod
-    def load(cls, path: str | Path) -> "Calibration":
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    def from_dict(cls, data: dict) -> "Calibration":
         return cls(
             homography=np.array(data["homography"], dtype=np.float64),
             inliers=data.get("inliers", 0),
             matches=data.get("matches", 0),
         )
+
+    def save(self, path: str | Path) -> None:
+        Path(path).write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: str | Path) -> "Calibration":
+        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
 def _mask_corners(gray: np.ndarray, frac: float = 0.16) -> np.ndarray:

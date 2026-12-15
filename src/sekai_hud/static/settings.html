@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>sekai-hud-tracker 設定</title>
+<style>
+  body { font-family: "Hiragino Sans", "Noto Sans JP", sans-serif;
+         margin: 24px auto; max-width: 880px; padding: 0 16px; color: #1c1e2e; }
+  h1 { font-size: 22px; } h2 { font-size: 17px; margin-top: 28px; }
+  .row { display: flex; gap: 12px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+  label { font-weight: 600; min-width: 150px; }
+  select, input[type=number], input[type=text] { font-size: 15px; padding: 6px 8px; }
+  input[type=text] { flex: 1; min-width: 260px; }
+  button { font-size: 15px; padding: 8px 16px; border-radius: 8px; cursor: pointer;
+           border: 1px solid #888; background: #f4f5fb; }
+  button.primary { background: #3b4bd8; color: #fff; border-color: #3b4bd8; font-weight: 700; }
+  img.preview { width: 100%; border: 1px solid #ccc; border-radius: 8px; background: #222; }
+  .note { color: #555; font-size: 13px; }
+  #status { background: #f4f5fb; border-radius: 8px; padding: 10px 14px; white-space: pre-wrap;
+            font-family: ui-monospace, monospace; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>sekai-hud-tracker 設定</h1>
+<p class="note">オーバーレイ（OBSブラウザソース用）: <a href="/" target="_blank" id="overlayUrl"></a></p>
+
+<h2>入力カメラ</h2>
+<div class="row">
+  <label for="cameraIndex">カメラ番号</label>
+  <input type="number" id="cameraIndex" min="0" max="15" style="width:80px">
+  <button id="probe">カメラを検索</button>
+  <span id="probeResult" class="note"></span>
+</div>
+<div class="row">
+  <label for="rotate">回転</label>
+  <select id="rotate">
+    <option value="0">なし (0°)</option>
+    <option value="90">90°（時計回り）</option>
+    <option value="180">180°（逆さま）</option>
+    <option value="270">270°（反時計回り）</option>
+  </select>
+  <label style="min-width:auto"><input type="checkbox" id="flip"> 左右反転</label>
+</div>
+<div class="row">
+  <button id="applyCamera" class="primary">カメラ設定を適用</button>
+  <span class="note">適用するとプレビューに反映されます。向きが正しくなる組み合わせを選んでください。</span>
+</div>
+<img class="preview" id="preview" alt="カメラプレビュー">
+
+<h2>キャリブレーション</h2>
+<p class="note">iPadでタイトル画面を表示した状態で、タイトル画面のスクリーンショットを指定して
+「キャリブレーション実行」を押してください。四隅のユーザーIDは自動でマスクされ、保存されるのは変換行列だけです。</p>
+<div class="row">
+  <label for="titleFile">タイトル画面スクショ</label>
+  <input type="file" id="titleFile" accept="image/*">
+</div>
+<div class="row">
+  <label for="titlePath">またはファイルパス</label>
+  <input type="text" id="titlePath" placeholder="/path/to/pad_title.jpg">
+</div>
+<div class="row">
+  <button id="calibrate" class="primary">キャリブレーション実行</button>
+  <span id="calibResult" class="note"></span>
+</div>
+<img class="preview" id="warped" alt="射影変換後のプレビュー" hidden>
+
+<h2>状態</h2>
+<div id="status">読み込み中…</div>
+<div class="row"><button id="reset">カウンタをリセット</button></div>
+
+<script>
+const $ = id => document.getElementById(id);
+$('overlayUrl').textContent = location.origin + '/';
+let config = null;
+
+async function loadConfig() {
+  config = await (await fetch('/api/config')).json();
+  $('cameraIndex').value = config.camera_index;
+  $('rotate').value = String(config.rotate);
+  $('flip').checked = config.flip_horizontal;
+  $('titlePath').value = config.title_image_path || '';
+  if (config.calibration) {
+    $('calibResult').textContent =
+      '保存済みキャリブレーションあり（インライア ' + config.calibration.inliers +
+      '/' + config.calibration.matches + '）';
+    showWarped();
+  }
+}
+async function saveConfig(patch) {
+  config = await (await fetch('/api/config', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(patch),
+  })).json();
+  return config;
+}
+function showWarped() {
+  $('warped').hidden = false;
+  $('warped').src = '/api/warped.jpg?t=' + Date.now();
+}
+
+$('probe').onclick = async () => {
+  $('probeResult').textContent = '検索中…（数秒かかります）';
+  const r = await (await fetch('/api/cameras')).json();
+  $('probeResult').textContent = '開けたカメラ番号: ' +
+    (r.cameras.length ? r.cameras.join(', ') : 'なし');
+};
+$('applyCamera').onclick = async () => {
+  await saveConfig({
+    source_kind: 'camera',
+    camera_index: parseInt($('cameraIndex').value, 10),
+    rotate: parseInt($('rotate').value, 10),
+    flip_horizontal: $('flip').checked,
+  });
+};
+$('titleFile').onchange = async () => {
+  const file = $('titleFile').files[0];
+  if (!file) return;
+  const form = new FormData();
+  form.append('file', file);
+  const r = await (await fetch('/api/title-image', {method: 'POST', body: form})).json();
+  $('titlePath').value = r.title_image_path;
+};
+$('calibrate').onclick = async () => {
+  $('calibResult').textContent = '実行中…';
+  await saveConfig({title_image_path: $('titlePath').value});
+  const res = await fetch('/api/calibrate', {method: 'POST'});
+  const r = await res.json();
+  if (!res.ok) {
+    $('calibResult').textContent = '失敗: ' + (r.detail || res.status);
+    return;
+  }
+  $('calibResult').textContent =
+    '完了: インライア ' + r.inliers + '/' + r.matches +
+    '、画面の四隅 ' + JSON.stringify(r.corners);
+  showWarped();
+};
+$('reset').onclick = () => fetch('/reset', {method: 'POST'});
+
+setInterval(() => { $('preview').src = '/api/preview.jpg?t=' + Date.now(); }, 1000);
+setInterval(async () => {
+  const s = await (await fetch('/state')).json();
+  $('status').textContent = JSON.stringify(s, null, 2);
+}, 1000);
+loadConfig();
+</script>
+</body>
+</html>
