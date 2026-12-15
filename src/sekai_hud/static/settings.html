@@ -47,6 +47,12 @@
 </div>
 <img class="preview" id="preview" alt="カメラプレビュー">
 
+<h2>表示</h2>
+<div class="row">
+  <label style="min-width:auto"><input type="checkbox" id="showRoomId"> プライベートルームの番号を表示する</label>
+  <span class="note">MATCHING画面で認識してから4分間、曲情報とは別枠で表示します。</span>
+</div>
+
 <h2>キャリブレーション</h2>
 <p class="note">iPadでタイトル画面を表示した状態で、タイトル画面のスクリーンショットを指定して
 「キャリブレーション実行」を押してください。四隅のユーザーIDは自動でマスクされ、保存されるのは変換行列だけです。</p>
@@ -87,6 +93,7 @@ async function loadConfig() {
   $('cameraIndex').value = config.camera_index;
   $('rotate').value = String(config.rotate);
   $('flip').checked = config.flip_horizontal;
+  $('showRoomId').checked = config.show_room_id !== false;
   $('titlePath').value = config.title_image_path || '';
   if (config.calibration) {
     $('calibResult').textContent =
@@ -112,6 +119,9 @@ $('probe').onclick = async () => {
   const r = await (await fetch('/api/cameras')).json();
   $('probeResult').textContent = '開けたカメラ番号: ' +
     (r.cameras.length ? r.cameras.join(', ') : 'なし');
+};
+$('showRoomId').onchange = async () => {
+  await saveConfig({show_room_id: $('showRoomId').checked});
 };
 $('applyCamera').onclick = async () => {
   await saveConfig({
