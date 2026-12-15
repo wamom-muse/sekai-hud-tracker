@@ -131,18 +131,21 @@ def read_rank_result(warped: np.ndarray,
                                        cv2.TM_CCOEFF_NORMED).max()) > 0.5:
                 outcome = "DRAW"
                 break
-    for label, tpl_name in [("WIN", "rank_win.png"),
-                            ("LOSE", "rank_lose.png")]:
-        if outcome is not None:
-            break
-        tpl = _tpl(tpl_name)
-        if tpl is None:
-            continue
-        left = float(cv2.matchTemplate(white[40:210, 150:800], tpl,
-                                       cv2.TM_CCOEFF_NORMED).max())
-        if left > 0.55:
-            outcome = label
-            break
+    if outcome is None:
+        # Compare both: the WIN template can score >0.55 on a LOSE
+        # banner through the camera, so first-match wins is wrong.
+        scores = {}
+        for label, tpl_name in [("WIN", "rank_win.png"),
+                                ("LOSE", "rank_lose.png")]:
+            tpl = _tpl(tpl_name)
+            if tpl is None:
+                continue
+            scores[label] = float(cv2.matchTemplate(
+                white[40:210, 150:800], tpl, cv2.TM_CCOEFF_NORMED).max())
+        if scores:
+            best = max(scores, key=scores.get)
+            if scores[best] > 0.55:
+                outcome = best
     if outcome is None:
         return None
     counts: dict[str, int] = {}
