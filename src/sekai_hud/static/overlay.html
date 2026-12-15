@@ -13,23 +13,25 @@
     position: absolute; left: 24px; bottom: 24px;
     background: rgba(16, 18, 38, 0.72);
     border: 1px solid rgba(255, 255, 255, 0.25);
-    border-radius: 16px; padding: 14px 18px; min-width: 260px;
+    border-radius: 16px; padding: 18px 22px; min-width: 380px;
     text-shadow: 0 1px 3px rgba(0,0,0,.6);
   }
-  #room { font-size: 24px; font-weight: 800; letter-spacing: .08em; margin-top: 6px; }
-  #rank { font-size: 18px; font-weight: 700; color: #ffe9a8; }
-  #counters { font-size: 17px; font-weight: 700; margin-top: 4px; line-height: 1.35; }
+  #room { font-size: 34px; font-weight: 800; letter-spacing: .08em; margin-top: 6px; }
+  #rank { font-size: 26px; font-weight: 700; color: #ffe9a8; }
+  #counters { font-size: 24px; font-weight: 700; margin-top: 4px; line-height: 1.35; }
   #diffgraph { display: block; margin-top: 2px; }
-  #difflegend { font-size: 13px; font-weight: 700; margin-top: 6px; }
-  #song { font-size: 21px; font-weight: 700; }
-  #difficulty { font-size: 16px; font-weight: 700; opacity: .9; margin-bottom: 6px; }
-  #status { font-size: 27px; font-weight: 800; letter-spacing: .04em; }
+  #difflegend { font-size: 18px; font-weight: 700; margin-top: 6px; }
+  #songrow { display: flex; gap: 14px; align-items: center; }
+  #jacket { width: 104px; height: 104px; border-radius: 10px; object-fit: cover; }
+  #song { font-size: 30px; font-weight: 700; }
+  #difficulty { font-size: 23px; font-weight: 700; opacity: .9; margin-bottom: 6px; }
+  #status { font-size: 38px; font-weight: 800; letter-spacing: .04em; }
   #status.ap { color: #ffd7f4; }
   #status.fc { color: #b8f1ff; }
   #status.done { color: #cfd3e6; }
-  #score { font-size: 38px; font-weight: 800; line-height: 1.15; }
-  #score small { font-size: 16px; font-weight: 600; opacity: .8; }
-  #breakdown { font-size: 17px; font-weight: 600; margin-top: 4px; }
+  #score { font-size: 54px; font-weight: 800; line-height: 1.15; }
+  #score small { font-size: 22px; font-weight: 600; opacity: .8; }
+  #breakdown { font-size: 24px; font-weight: 600; margin-top: 4px; }
   #breakdown .great { color: #ff9ede; }
   #breakdown .good  { color: #8fd8ff; }
   #breakdown .bad   { color: #7dffc4; }
@@ -39,11 +41,16 @@
 <body>
 <div id="hud" hidden>
   <div id="rank" hidden></div>
-  <div id="song" hidden></div>
-  <div id="difficulty" hidden></div>
+  <div id="songrow">
+    <img id="jacket" hidden alt="">
+    <div>
+      <div id="song" hidden></div>
+      <div id="difficulty" hidden></div>
+    </div>
+  </div>
   <div id="room" hidden></div>
   <div id="difflegend" hidden><span style="color:#ffb347">■ YOU</span> <span style="color:#4fc3ff">■ RIVAL</span></div>
-  <canvas id="diffgraph" width="300" height="64" hidden></canvas>
+  <canvas id="diffgraph" width="420" height="110" hidden></canvas>
   <div id="status"></div>
   <div id="score" hidden></div>
   <div id="breakdown" hidden></div>
@@ -77,6 +84,13 @@ function render(s) {
   }
   drawDiff(s.diff_series || []);
   if (s.song && s.song.title) {
+    const src = '/jacket/' + encodeURIComponent(s.song.title);
+    if ($('jacket').dataset.src !== src) {
+      $('jacket').dataset.src = src;
+      $('jacket').src = src;
+      $('jacket').hidden = false;
+      $('jacket').onerror = () => { $('jacket').hidden = true; };
+    }
     $('song').hidden = false;
     $('song').textContent = s.song.title;
     if (s.song.difficulty) {
@@ -89,6 +103,8 @@ function render(s) {
   } else {
     $('song').hidden = true;
     $('difficulty').hidden = true;
+    $('jacket').hidden = true;
+    $('jacket').dataset.src = '';
   }
 
   const status = $('status');
@@ -127,6 +143,11 @@ function drawDiff(series) {
     canvas.hidden = true; $('difflegend').hidden = true; return;
   }
   canvas.hidden = false; $('difflegend').hidden = false;
+  const cur = series[series.length - 1];
+  $('difflegend').innerHTML =
+    '<span style="color:#ffb347">■ YOU</span> ' +
+    '<span style="color:#4fc3ff">■ RIVAL</span> ' +
+    (cur > 0 ? '+' + cur : String(cur));
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height, mid = H / 2;
   ctx.clearRect(0, 0, W, H);
@@ -134,7 +155,7 @@ function drawDiff(series) {
   ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(W, mid); ctx.stroke();
   const bw = Math.max(1, W / 240);
   series.forEach((v, i) => {
-    const h = Math.max(-mid + 2, Math.min(mid - 2, v * 1.6));
+    const h = Math.max(-mid + 2, Math.min(mid - 2, v * 9));
     ctx.fillStyle = v >= 0 ? '#ffb347' : '#4fc3ff';  // orange=YOU, blue=RIVAL
     ctx.fillRect(i * bw, mid - Math.max(h, 0), bw, Math.abs(h) || 1);
     if (h < 0) ctx.fillRect(i * bw, mid, bw, -h);
