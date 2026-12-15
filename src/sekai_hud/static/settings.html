@@ -64,6 +64,15 @@
 </div>
 <img class="preview" id="warped" alt="射影変換後のプレビュー" hidden>
 
+<h2>楽曲データ</h2>
+<p class="note">ジャケットと楽曲情報は同梱されていません。ここからダウンロードすると、
+ジャケットをハッシュ化して <code>data/songs.json</code> に保存します（画像自体は残しません）。
+新曲が追加されたら再実行してください。</p>
+<div class="row">
+  <button id="songData" class="primary">楽曲データをダウンロード</button>
+  <span id="songDataResult" class="note"></span>
+</div>
+
 <h2>状態</h2>
 <div id="status">読み込み中…</div>
 <div class="row"><button id="reset">カウンタをリセット</button></div>
@@ -120,6 +129,27 @@ $('titleFile').onchange = async () => {
   const r = await (await fetch('/api/title-image', {method: 'POST', body: form})).json();
   $('titlePath').value = r.title_image_path;
 };
+async function pollSongData() {
+  const st = await (await fetch('/api/song-data')).json();
+  const el = $('songDataResult');
+  if (st.state === 'downloading') {
+    el.textContent = 'ダウンロード中… ' + st.done + '/' + st.total;
+    setTimeout(pollSongData, 1000);
+  } else if (st.state === 'done') {
+    el.textContent = st.songs + '曲を保存しました' +
+      (st.missing && st.missing.length ? '（取得できなかった曲: ' + st.missing.join('、') + '）' : '');
+  } else if (st.state === 'error') {
+    el.textContent = '失敗: ' + st.error;
+  } else {
+    el.textContent = st.songs ? st.songs + '曲のデータがあります' : '未ダウンロード';
+  }
+}
+$('songData').onclick = async () => {
+  await fetch('/api/song-data/download', {method: 'POST'});
+  pollSongData();
+};
+pollSongData();
+
 $('calibrate').onclick = async () => {
   $('calibResult').textContent = '実行中…';
   await saveConfig({title_image_path: $('titlePath').value});
