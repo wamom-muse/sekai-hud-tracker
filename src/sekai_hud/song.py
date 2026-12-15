@@ -172,7 +172,7 @@ def _match_with_shifts(warped: np.ndarray, roi: tuple, db: SongDatabase,
 
 
 def recognize_song(warped_canonical: np.ndarray,
-                   db: SongDatabase) -> dict | None:
+                   db: SongDatabase, relaxed: bool = False) -> dict | None:
     """Recognize song + difficulty from a song-start warped frame.
 
     Jacket alone false-matches on other screens (song select, unit
@@ -180,12 +180,20 @@ def recognize_song(warped_canonical: np.ndarray,
     the jacket AND the difficulty word are both detected, and that
     difficulty actually exists for the matched song.
     """
-    match = _match_with_shifts(warped_canonical, START_JACKET_ROI, db)
+    match = _match_with_shifts(warped_canonical, START_JACKET_ROI, db,
+                               max_distance=14 if relaxed else 12)
     if match is None:
         return None
     difficulty, score = classify_difficulty_text(warped_canonical)
     if difficulty is None or score < 0.70:
-        return None
+        if not relaxed:
+            return None
+        # Rank-match song-start: difficulty label is smaller and the
+        # word template does not fit; colour classification measured
+        # correct there.  Still a jacket+difficulty set.
+        difficulty = classify_difficulty(warped_canonical)
+        if difficulty is None:
+            return None
     level = match.get("levels", {}).get(difficulty.lower())
     if level is None:
         return None
