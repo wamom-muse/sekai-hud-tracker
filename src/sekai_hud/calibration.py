@@ -48,10 +48,23 @@ class Calibration:
         return cv2.perspectiveTransform(corners, self.homography).reshape(-1, 2)
 
     def warp(self, frame: np.ndarray, scale: float = 0.5) -> np.ndarray:
-        """Warp a camera frame into canonical coordinates (optionally scaled)."""
-        m = np.diag([scale, scale, 1.0]) @ self.inverse
+        """Warp a camera frame into canonical coordinates (optionally scaled).
+
+        Only the screen's bounding box (plus margin) is warped; the rest
+        of the hand-camera frame is desk and hands, and skipping it cuts
+        the warp cost to roughly a quarter.
+        """
+        corners = self.screen_corners()
+        margin = 40
+        x0 = max(0, int(corners[:, 0].min()) - margin)
+        y0 = max(0, int(corners[:, 1].min()) - margin)
+        x1 = min(frame.shape[1], int(corners[:, 0].max()) + margin)
+        y1 = min(frame.shape[0], int(corners[:, 1].max()) + margin)
+        crop = frame[y0:y1, x0:x1]
+        shift = np.array([[1.0, 0.0, x0], [0.0, 1.0, y0], [0.0, 0.0, 1.0]])
+        m = np.diag([scale, scale, 1.0]) @ self.inverse @ shift
         return cv2.warpPerspective(
-            frame, m, (int(CANONICAL_W * scale), int(CANONICAL_H * scale))
+            crop, m, (int(CANONICAL_W * scale), int(CANONICAL_H * scale))
         )
 
     def save(self, path: str | Path) -> None:
