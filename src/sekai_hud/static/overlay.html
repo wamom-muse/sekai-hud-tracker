@@ -13,17 +13,18 @@
     position: absolute; left: 24px; bottom: 24px;
     background: rgba(16, 18, 38, 0.72);
     border: 1px solid rgba(255, 255, 255, 0.25);
-    border-radius: 16px; padding: 14px 18px; min-width: 240px;
+    border-radius: 16px; padding: 14px 18px; min-width: 260px;
     text-shadow: 0 1px 3px rgba(0,0,0,.6);
   }
-  #song { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
-  #status { font-size: 26px; font-weight: 800; letter-spacing: .04em; }
+  #song { font-size: 21px; font-weight: 700; }
+  #difficulty { font-size: 16px; font-weight: 700; opacity: .9; margin-bottom: 6px; }
+  #status { font-size: 27px; font-weight: 800; letter-spacing: .04em; }
   #status.ap { color: #ffd7f4; }
   #status.fc { color: #b8f1ff; }
   #status.done { color: #cfd3e6; }
-  #loss { font-size: 40px; font-weight: 800; line-height: 1.1; }
-  #loss small { font-size: 16px; font-weight: 600; opacity: .8; }
-  #breakdown { font-size: 17px; font-weight: 600; opacity: .95; margin-top: 4px; }
+  #score { font-size: 38px; font-weight: 800; line-height: 1.15; }
+  #score small { font-size: 16px; font-weight: 600; opacity: .8; }
+  #breakdown { font-size: 17px; font-weight: 600; margin-top: 4px; }
   #breakdown .great { color: #ff9ede; }
   #breakdown .good  { color: #8fd8ff; }
   #breakdown .bad   { color: #7dffc4; }
@@ -35,42 +36,63 @@
 <div id="conn">connecting…</div>
 <div id="hud">
   <div id="song" hidden></div>
-  <div id="status" class="ap">AP継続中</div>
-  <div id="loss">-0 <small>失点</small></div>
-  <div id="breakdown"></div>
+  <div id="difficulty" hidden></div>
+  <div id="status" class="fc">FC継続中</div>
+  <div id="score" hidden></div>
+  <div id="breakdown" hidden></div>
 </div>
 <script>
 const $ = id => document.getElementById(id);
 function render(s) {
-  const counts = (s.state === 'result' && s.result) ? s.result.counts : s.counts;
-  const loss = (s.state === 'result' && s.result) ? s.result.point_loss : s.point_loss;
   if (s.song && s.song.title) {
     $('song').hidden = false;
-    $('song').textContent = s.song.title + (s.song.difficulty ? ' ' + s.song.difficulty : '');
+    $('song').textContent = s.song.title;
+    if (s.song.difficulty) {
+      $('difficulty').hidden = false;
+      $('difficulty').textContent = s.song.difficulty +
+        (s.song.level ? ' Lv.' + s.song.level : '');
+    } else {
+      $('difficulty').hidden = true;
+    }
   } else {
     $('song').hidden = true;
+    $('difficulty').hidden = true;
   }
+
   const status = $('status');
-  if (s.state === 'result') {
-    status.textContent = 'RESULT';
-    status.className = 'done';
-  } else if (s.ap_alive) {
-    status.textContent = 'AP継続中';
-    status.className = 'ap';
-  } else if (s.fc_alive) {
-    status.textContent = 'FC継続中';
-    status.className = 'fc';
+  if (s.state === 'result' && s.result) {
+    if (s.result.all_perfect) {
+      status.textContent = 'ALL PERFECT';
+      status.className = 'ap';
+    } else if (s.result.full_combo) {
+      status.textContent = 'FULL COMBO';
+      status.className = 'fc';
+    } else {
+      status.textContent = 'RESULT';
+      status.className = 'done';
+    }
+    $('score').hidden = false;
+    $('score').innerHTML = s.result.rank_score + ' <small>スコア / 失点 -' +
+      s.result.point_loss + '</small>';
+    const c = s.result.counts;
+    $('breakdown').hidden = false;
+    $('breakdown').innerHTML =
+      'PERFECT ' + c.PERFECT + ' ' +
+      '<span class="great">GREAT ' + c.GREAT + '</span> ' +
+      '<span class="good">GOOD ' + c.GOOD + '</span> ' +
+      '<span class="bad">BAD ' + c.BAD + '</span> ' +
+      '<span class="miss">MISS ' + c.MISS + '</span>';
   } else {
-    status.textContent = 'FC終了';
-    status.className = 'done';
+    $('score').hidden = true;
+    $('breakdown').hidden = true;
+    if (s.fc_alive) {
+      status.textContent = 'FC継続中';
+      status.className = 'fc';
+    } else {
+      status.textContent = 'FC終了';
+      status.className = 'done';
+    }
   }
-  $('loss').innerHTML = '-' + loss + ' <small>失点' +
-    (s.state === 'result' ? '（確定）' : '') + '</small>';
-  $('breakdown').innerHTML =
-    '<span class="great">GREAT ' + (counts.GREAT || 0) + '</span> ' +
-    '<span class="good">GOOD ' + (counts.GOOD || 0) + '</span> ' +
-    '<span class="bad">BAD ' + (counts.BAD || 0) + '</span> ' +
-    '<span class="miss">MISS ' + (counts.MISS || 0) + '</span>';
 }
 function connect() {
   const ws = new WebSocket('ws://' + location.host + '/ws');

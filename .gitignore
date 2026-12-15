@@ -6,3 +6,5 @@ assets/
 calibration.json
 report.json
 config.json
+data/
+songs.json

@@ -80,5 +80,22 @@ def read_counts(
 POINT_LOSS = {"GREAT": 1, "GOOD": 2, "BAD": 3, "MISS": 3}
 
 
+# Rank-match score weights.
+RANK_SCORE = {"PERFECT": 3, "GREAT": 2, "GOOD": 1, "BAD": 0, "MISS": 0}
+
+
+def rank_score(counts: dict[str, int]) -> int:
+    return sum(RANK_SCORE[label] * counts.get(label, 0) for label in RANK_SCORE)
+
+
+def is_all_perfect(counts: dict[str, int]) -> bool:
+    return all(counts.get(label, 0) == 0
+               for label in ("GREAT", "GOOD", "BAD", "MISS"))
+
+
+def is_full_combo(counts: dict[str, int]) -> bool:
+    return all(counts.get(label, 0) == 0 for label in ("GOOD", "BAD", "MISS"))
+
+
 def point_loss(counts: dict[str, int]) -> int:
     return sum(POINT_LOSS[label] * counts.get(label, 0) for label in POINT_LOSS)

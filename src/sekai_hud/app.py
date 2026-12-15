@@ -44,6 +44,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from . import templates
 from .calibration import Calibration, calibrate
 from .config import Config
+from .song import SongDatabase
+from .song_data import download_and_build
 from .tracker import Tracker
 
 STATIC = Path(__file__).parent / "static"
@@ -123,6 +125,8 @@ class Runtime:
         self.source_error: str | None = None
         self.snapshot: dict = self._empty_snapshot()
         self._tracker: Tracker | None = None
+        self.song_data_status: dict = {"state": "idle", "done": 0, "total": 0,
+                                       "songs": self._song_count()}
         self._generation = 0  # bumped to restart the capture thread
         self._clients: set[WebSocket] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -132,13 +136,18 @@ class Runtime:
     # -- state ---------------------------------------------------------
     def _empty_snapshot(self) -> dict:
         return {
-            "state": "waiting", "song": None, "ap_alive": True,
-            "fc_alive": True,
-            "counts": {"PERFECT": 0, "GREAT": 0, "GOOD": 0, "BAD": 0, "MISS": 0},
-            "point_loss": 0, "result": None,
+            "state": "waiting", "song": None, "fc_alive": True,
+            "combo_breaks": 0, "result": None,
             "needs_calibration": self.config.calibration is None,
             "source_error": self.source_error,
         }
+
+    @property
+    def song_db_path(self) -> Path:
+        return Path(self.config_path).resolve().parent / "data" / "songs.json"
+
+    def _song_count(self) -> int:
+        return len(SongDatabase(self.song_db_path).songs)
 
     def _rebuild_tracker(self) -> None:
         if self.config.calibration is None:
@@ -146,11 +155,40 @@ class Runtime:
             return
         self._tracker = Tracker(
             calibration=Calibration.from_dict(self.config.calibration),
-            word_templates=templates.word_templates(),
             digit_templates=templates.digit_templates(),
             result_label_template=templates.result_label_template(),
+            song_db=SongDatabase(self.song_db_path),
             lag_sec=self.config.lag_sec,
         )
+
+    def download_song_data(self) -> None:
+        """Fetch jackets/master data and build data/songs.json (thread)."""
+        if self.song_data_status["state"] == "downloading":
+            return
+        self.song_data_status = {"state": "downloading", "done": 0,
+                                 "total": 0, "songs": self._song_count()}
+
+        def progress(done: int, total: int) -> None:
+            self.song_data_status.update(done=done, total=total)
+
+        def run() -> None:
+            try:
+                result = download_and_build(self.song_db_path, progress)
+                self.song_data_status = {
+                    "state": "done", "done": result["songs"],
+                    "total": result["songs"], "songs": result["songs"],
+                    "missing": result["missing"],
+                }
+                with self.lock:
+                    if self._tracker is not None:
+                        self._tracker.song_db = SongDatabase(self.song_db_path)
+            except Exception as exc:  # surfaced on the settings page
+                self.song_data_status = {
+                    "state": "error", "done": 0, "total": 0,
+                    "songs": self._song_count(), "error": str(exc),
+                }
+
+        threading.Thread(target=run, daemon=True).start()
 
     def publish(self, snapshot: dict) -> None:
         snapshot = {**snapshot,
@@ -364,6 +402,15 @@ def create_app(runtime: Runtime) -> FastAPI:
         dest.write_bytes(await file.read())
         runtime.update_config({"title_image_path": str(dest)})
         return JSONResponse({"title_image_path": str(dest)})
+
+    @app.get("/api/song-data")
+    async def get_song_data() -> JSONResponse:
+        return JSONResponse(runtime.song_data_status)
+
+    @app.post("/api/song-data/download")
+    async def post_song_data_download() -> JSONResponse:
+        runtime.download_song_data()
+        return JSONResponse(runtime.song_data_status)
 
     @app.post("/api/calibrate")
     async def post_calibrate() -> JSONResponse:
