@@ -94,3 +94,24 @@ def test_bundled_templates_load():
     digits = templates.digit_templates()
     assert set(digits) == set("0123456789")
     assert templates.result_label_template().shape == (70, 225)
+
+
+def test_rank_score_and_ap_fc():
+    from sekai_hud.result_reader import is_all_perfect, is_full_combo, rank_score
+
+    counts = {"PERFECT": 1134, "GREAT": 48, "GOOD": 3, "BAD": 4, "MISS": 8}
+    assert rank_score(counts) == 1134 * 3 + 48 * 2 + 3
+    assert not is_all_perfect(counts)
+    assert not is_full_combo(counts)
+    assert is_all_perfect({"PERFECT": 100, "GREAT": 0, "GOOD": 0, "BAD": 0, "MISS": 0})
+    fc = {"PERFECT": 90, "GREAT": 10, "GOOD": 0, "BAD": 0, "MISS": 0}
+    assert is_full_combo(fc) and not is_all_perfect(fc)
+
+
+def test_song_database_loads():
+    from sekai_hud.song import SongDatabase
+
+    db = SongDatabase()
+    assert len(db.songs) > 700
+    titles = {s["title"] for s in db.songs}
+    assert "熱異常" in titles
