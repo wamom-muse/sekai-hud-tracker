@@ -86,6 +86,10 @@ class Tracker:
     _diff_last_t: float = 0.0
     _diff_seen_at: float | None = None
     _rank_result_sig: str | None = None
+    # Counter keys this match has already added (e.g. ["win", "fc"]).
+    # Kept so a corrected re-read replaces the contribution instead
+    # of adding a second one on top of the misread.
+    _rank_counted: list = field(default_factory=list)
     _result_seen: bool = False
     _result_gone_checks: int = 0
     _other_since: float | None = None
@@ -112,6 +116,7 @@ class Tracker:
             self.counters = {"win": 0, "lose": 0, "draw": 0, "ap": 0, "fc": 0}
             self.diff_series = []
             self._rank_result_sig = None
+            self._rank_counted = []
 
     def _new_song(self, song: dict) -> None:
         self.visible = True
@@ -128,6 +133,7 @@ class Tracker:
         if song is not None:
             self.diff_series = []
             self._rank_result_sig = None
+            self._rank_counted = []
 
     # -- per-frame entry point -------------------------------------------
     def feed_frame(self, frame: np.ndarray, t: float | None = None) -> dict:
@@ -212,6 +218,8 @@ class Tracker:
             self.result = None
             self.diff_series = []
             self._diff_seen_at = None
+            self._rank_result_sig = None
+            self._rank_counted = []
             self.state = "waiting"
             return
 
@@ -238,11 +246,19 @@ class Tracker:
             sig = rank_result["outcome"] + str(counts)
             if sig != self._rank_result_sig:
                 self._rank_result_sig = sig
-                self.counters[rank_result["outcome"].lower()] += 1
+                # Replace this match's previous contribution: a re-read
+                # that flips WIN->LOSE (or changes AP/FC) must not leave
+                # the first, wrong increment in the persistent counters.
+                for key in self._rank_counted:
+                    self.counters[key] = max(0, self.counters[key] - 1)
+                counted = [rank_result["outcome"].lower()]
                 if is_all_perfect(counts):
-                    self.counters["ap"] += 1
+                    counted.append("ap")
                 elif is_full_combo(counts):
-                    self.counters["fc"] += 1
+                    counted.append("fc")
+                for key in counted:
+                    self.counters[key] += 1
+                self._rank_counted = counted
             self.visible = True
             self._result_seen = True
             self._result_gone_checks = 0
