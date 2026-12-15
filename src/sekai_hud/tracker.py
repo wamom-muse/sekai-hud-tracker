@@ -44,6 +44,7 @@ from .result_reader import (
     rank_score,
     read_counts,
 )
+from .room import recognize_room_id
 from .song import SongDatabase, recognize_song, recognize_song_result
 
 
@@ -75,6 +76,8 @@ class Tracker:
     _last_slow_check: float = 0.0
     _was_playing: bool = False
     _pending_song: dict | None = None
+    room_id: str | None = None
+    _room_seen_at: float | None = None
     _result_seen: bool = False
     _result_gone_checks: int = 0
     _other_since: float | None = None
@@ -93,6 +96,8 @@ class Tracker:
         self._result_seen = False
         self._result_gone_checks = 0
         self._other_since = None
+        self.room_id = None
+        self._room_seen_at = None
 
     def _new_song(self, song: dict) -> None:
         self.visible = True
@@ -131,7 +136,7 @@ class Tracker:
             self._last_slow_check = t
             self._check_slow_screens(frame, t)
 
-        return self.snapshot()
+        return self.snapshot(t)
 
     # -- combo breaks ------------------------------------------------------
     def _process_lagged(self, now: float) -> None:
@@ -159,6 +164,11 @@ class Tracker:
     # -- song-start / result screens (checked once a second) ---------------
     def _check_slow_screens(self, frame: np.ndarray, t: float) -> None:
         warped = self.calibration.warp(frame, scale=1.0)
+
+        room = recognize_room_id(warped)
+        if room is not None:
+            self.room_id = room
+            self._room_seen_at = t
 
         song = recognize_song(warped, self.song_db)
         if song is not None:
@@ -247,7 +257,16 @@ class Tracker:
             self.reset()
 
     # -- overlay state ------------------------------------------------------
-    def snapshot(self) -> dict:
+    def snapshot(self, t: float | None = None) -> dict:
+        t = time.monotonic() if t is None else t
+        # Room ID stays up for 4 minutes after it was last recognized
+        # on the MATCHING screen, then disappears.
+        room_id = self.room_id
+        if room_id is not None and self._room_seen_at is not None \
+                and t - self._room_seen_at > 240:
+            room_id = None
+            self.room_id = None
+            self._room_seen_at = None
         return {
             "visible": self.visible,
             "state": self.state,
@@ -255,4 +274,5 @@ class Tracker:
             "fc_alive": self.fc_alive,
             "combo_breaks": self.combo_breaks,
             "result": self.result,
+            "room_id": room_id,
         }
