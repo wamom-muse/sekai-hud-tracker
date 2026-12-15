@@ -26,6 +26,7 @@ class Config:
     title_image_path: str = ""
     calibration: dict | None = None  # {homography, inliers, matches}
     lag_sec: float = 0.8
+    show_room_id: bool = True  # private-room ID box on the overlay
     port: int = 8765
 
     @classmethod
