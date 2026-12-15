@@ -136,6 +136,7 @@ class Runtime:
     # -- state ---------------------------------------------------------
     def _empty_snapshot(self) -> dict:
         return {
+            "visible": False,
             "state": "waiting", "song": None, "fc_alive": True,
             "combo_breaks": 0, "result": None,
             "needs_calibration": self.config.calibration is None,

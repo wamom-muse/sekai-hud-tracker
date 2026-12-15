@@ -140,3 +140,35 @@ def test_difficulty_hues():
         hsv = np.uint8([[[hue, sat, 250]]])
         img[y0:y1, x0:x1] = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)[0, 0]
         assert classify_difficulty(img) == name, name
+
+
+def test_visibility_lifecycle():
+    import numpy as np
+
+    from sekai_hud.calibration import Calibration
+    from sekai_hud.song import SongDatabase
+    from sekai_hud.tracker import Tracker
+
+    tracker = Tracker(
+        calibration=Calibration(np.eye(3), 0, 0),
+        digit_templates={},
+        result_label_template=np.zeros((10, 10), np.uint8),
+        song_db=SongDatabase(),
+    )
+    assert tracker.snapshot()["visible"] is False  # nothing at startup
+    tracker._new_song({"title": "熱異常", "difficulty": "MASTER", "level": 32})
+    assert tracker.snapshot()["visible"] is True
+    # Result seen, then leaving it (song select) hides after 2 checks.
+    tracker._result_seen = True
+    tracker._note_other_screen(100.0)
+    assert tracker.snapshot()["visible"] is True
+    tracker._note_other_screen(101.0)
+    assert tracker.snapshot()["visible"] is False
+    assert tracker.snapshot()["song"] is None
+    # Quit mid-song: unrecognized screen for 15s hides.
+    tracker._new_song({"title": "熱異常", "difficulty": "MASTER", "level": 32})
+    tracker._note_other_screen(200.0)
+    tracker._note_other_screen(214.0)
+    assert tracker.snapshot()["visible"] is True  # LIVE CLEAR gap is ~9s
+    tracker._note_other_screen(215.0)
+    assert tracker.snapshot()["visible"] is False
