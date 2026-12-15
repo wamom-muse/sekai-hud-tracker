@@ -172,3 +172,15 @@ def test_visibility_lifecycle():
     assert tracker.snapshot()["visible"] is True  # LIVE CLEAR gap is ~9s
     tracker._note_other_screen(215.0)
     assert tracker.snapshot()["visible"] is False
+
+
+def test_dialog_detection():
+    import numpy as np
+
+    from sekai_hud.tracker import _is_dialog
+
+    blank = np.zeros((1668, 2388, 3), np.uint8)
+    assert not _is_dialog(blank)
+    dialog = blank.copy()
+    dialog[400:1300, 500:1900] = 255
+    assert _is_dialog(dialog)
