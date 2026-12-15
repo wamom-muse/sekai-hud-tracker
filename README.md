@@ -40,6 +40,9 @@ OBSに入っているのは連携カメラの手元映像で、ゲーム画面�
 連携カメラ直接入力ならフィードバックはないが、OBSと同時使用できるかは
 配信Macでの実機確認が必要。
 
+楽曲データは同梱していない。初回は設定画面の「楽曲データをダウンロード」を押すこと
+（ジャケット約750枚を取得してハッシュ化し、`data/songs.json` に保存。画像は残さない）。
+
 録画2本を入力に最後まで流すE2E確認済み: 曲開始画面で「熱異常 MASTER Lv.32」を
 認識し、プレイ中はコンボブレイクでFC終了を検知、リザルトで
 1134/48/3/4/8・スコア3501・失点90を読み取った。
@@ -128,8 +131,12 @@ PYTHONPATH=src .venv/bin/python -m sekai_hud.harness \
 - `src/sekai_hud/combo.py` — コンボ表示の幅によるブレイク検知（BAD/MISSゲート）
 - `src/sekai_hud/result_reader.py` — リザルト数字の読み取りと失点計算
 - `src/sekai_hud/tracker.py` — ライブ用状態機械（楽曲認識/コンボ監視/リザルト計算）
-- `src/sekai_hud/song.py` + `songs.json` — ジャケットpHash照合（746曲）と難易度色判定
-- `tools/build_song_db.py` — マスターデータとジャケット画像から songs.json を再生成
+- `src/sekai_hud/song.py` — ジャケットpHash照合と難易度色判定（全6難易度を実スクショで実測）
+- `src/sekai_hud/song_data.py` — 楽曲データのダウンロードとハッシュ化。
+  ジャケット・マスターデータは同梱せず、設定画面のボタン（または
+  `python -m sekai_hud.song_data`）で各自取得し、`data/songs.json` に
+  ハッシュだけ保存する。新曲追加時は再実行
+- `tools/build_song_db.py` — ローカルのマスターデータとジャケット画像から生成する場合
 - `src/sekai_hud/app.py` — 単体アプリ（入力取得・回転補正＋FastAPI/WebSocket配信、設定API）
 - `src/sekai_hud/config.py` — 設定の永続化（config.json）
 - `src/sekai_hud/templates.py` + `templates/` — 同梱の判定文字・数字テンプレート
