@@ -346,13 +346,19 @@ def create_app(runtime: Runtime) -> FastAPI:
     async def startup() -> None:
         runtime._loop = asyncio.get_running_loop()
 
+    # no-store: OBS browser sources cache aggressively, and a stale
+    # overlay page after an update is confusing to debug.
     @app.get("/", response_class=HTMLResponse)
-    async def overlay() -> str:
-        return (STATIC / "overlay.html").read_text(encoding="utf-8")
+    async def overlay() -> HTMLResponse:
+        return HTMLResponse(
+            (STATIC / "overlay.html").read_text(encoding="utf-8"),
+            headers={"Cache-Control": "no-store"})
 
     @app.get("/settings", response_class=HTMLResponse)
-    async def settings() -> str:
-        return (STATIC / "settings.html").read_text(encoding="utf-8")
+    async def settings() -> HTMLResponse:
+        return HTMLResponse(
+            (STATIC / "settings.html").read_text(encoding="utf-8"),
+            headers={"Cache-Control": "no-store"})
 
     @app.get("/state")
     async def get_state() -> JSONResponse:
