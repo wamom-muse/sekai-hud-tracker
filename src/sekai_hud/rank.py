@@ -51,15 +51,24 @@ def read_rank(warped: np.ndarray) -> dict | None:
     # Class digit after クラス (grey text ~x1380-1430, y790-850).
     gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
     cls_roi = cv2.normalize(255 - gray[790:870, 1300:1420], None, 0, 255, cv2.NORM_MINMAX)
-    cls_digit, cls_score = None, 0.0
-    for d in "123456789":
-        tpl = _tpl(f"room_digit_{d}.png")
-        if tpl is None:
-            continue
-        score = float(cv2.matchTemplate(cls_roi, tpl,
-                                        cv2.TM_CCOEFF_NORMED).max())
-        if score > cls_score:
-            cls_digit, cls_score = d, score
+    scores: dict[str, float] = {}
+    for d in "12345":
+        best = 0.0
+        for name in (f"room_digit_{d}.png", f"class_digit_{d}_44.png",
+                     f"class_digit_{d}_52.png"):
+            tpl = _tpl(name)
+            if tpl is None or tpl.shape[0] > cls_roi.shape[0] \
+                    or tpl.shape[1] > cls_roi.shape[1]:
+                continue
+            best = max(best, float(cv2.matchTemplate(
+                cls_roi, tpl, cv2.TM_CCOEFF_NORMED).max()))
+        scores[d] = best
+    ranked = sorted(scores.items(), key=lambda kv: -kv[1])
+    cls_digit, cls_score = ranked[0]
+    # Ambiguous reads (2 read as 1 through the camera) must not
+    # overwrite a previously known class.
+    if cls_score - ranked[1][1] < 0.08:
+        cls_digit, cls_score = None, 0.0
     # Filled note icons (purple) out of five.
     stars = 0
     for cx in [1225, 1310, 1395, 1480, 1565]:
@@ -69,7 +78,7 @@ def read_rank(warped: np.ndarray) -> dict | None:
         if float(purple.mean()) > 0.18:
             stars += 1
     return {"name": best_name,
-            "class": int(cls_digit) if cls_digit and cls_score > 0.4 else None,
+            "class": int(cls_digit) if cls_digit and cls_score > 0.45 else None,
             "stars": stars, "score": round(best_score, 3)}
 
 
@@ -91,7 +100,7 @@ def diff_offset(warped_half: np.ndarray) -> float | None:
     oc = np.where(orange.any(axis=0))[0]
     bc = np.where(blue.any(axis=0))[0]
     boundary = (oc.max() + bc.min()) / 2 + 125  # half-size x
-    centre = 265  # canonical 530
+    centre = 263  # canonical 526; 0 often read as -1 at 265
     return float(boundary - centre)
 
 

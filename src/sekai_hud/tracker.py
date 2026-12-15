@@ -84,6 +84,7 @@ class Tracker:
         "win": 0, "lose": 0, "draw": 0, "ap": 0, "fc": 0})
     diff_series: list = field(default_factory=list)
     _diff_last_t: float = 0.0
+    _diff_seen_at: float | None = None
     _rank_result_sig: str | None = None
     _result_seen: bool = False
     _result_gone_checks: int = 0
@@ -133,8 +134,9 @@ class Tracker:
         t = time.monotonic() if t is None else t
         warped_half = self.calibration.warp(frame, scale=0.5)
         playing = is_playing(warped_half)
-        offset = diff_offset(warped_half)
+        offset = diff_offset(warped_half) if self.rank else None
         if offset is not None:
+            self._diff_seen_at = t
             # Rank-match play: sample the YOU/RIVAL bar boundary
             # (top-left only, cheap) for the situation graph.
             playing = True
@@ -200,9 +202,17 @@ class Tracker:
 
         rank = read_rank(warped)
         if rank is not None:
+            if rank["class"] is None and self.rank:
+                rank["class"] = self.rank.get("class")
             self.rank = rank
             self.visible = True
             self._other_since = None
+            # Back on the rank screen: previous match display clears.
+            self.song = None
+            self.result = None
+            self.diff_series = []
+            self._diff_seen_at = None
+            self.state = "waiting"
             return
 
         rank_result = read_rank_result(warped, self.digit_templates)
@@ -339,5 +349,12 @@ class Tracker:
             "room_id": room_id,
             "rank": self.rank,
             "counters": self.counters,
-            "diff_series": self.diff_series,
+            # Graph only on rank-match screens: while the YOU/RIVAL
+            # bar was seen recently, or on the rank result.  Solo /
+            # multi play (LIFE bar etc.) must not show it.
+            "diff_series": self.diff_series if (
+                (self._diff_seen_at is not None
+                 and t - self._diff_seen_at < 10)
+                or (self.result and self.result.get("outcome"))
+            ) else [],
         }
