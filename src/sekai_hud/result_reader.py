@@ -46,19 +46,48 @@ def build_digit_templates(
     return templates
 
 
+# Expected position of the PERFECT label template in canonical coords.
+LABEL_POS = (280, 880)
+
+
+def label_offset(gray: np.ndarray,
+                 label_template: np.ndarray | None) -> tuple[int, int]:
+    """Calibration residual from the PERFECT label position.
+
+    Anchoring the digit cells to the label absorbs shifts larger than
+    the per-cell search window (a shifted read once turned 545 into
+    646).  Returns (dx, dy), clamped to +-80px.
+    """
+    if label_template is None:
+        return 0, 0
+    roi = gray[800:1050, 200:700]
+    res = cv2.matchTemplate(roi, label_template, cv2.TM_CCOEFF_NORMED)
+    _, score, _, loc = cv2.minMaxLoc(res)
+    if score < 0.6:
+        return 0, 0
+    dx = loc[0] + 200 - LABEL_POS[0]
+    dy = loc[1] + 800 - LABEL_POS[1]
+    return max(-80, min(80, dx)), max(-80, min(80, dy))
+
+
 def read_counts(
-    warped: np.ndarray, templates: dict[str, list[np.ndarray]]
+    warped: np.ndarray,
+    templates: dict[str, list[np.ndarray]],
+    label_template: np.ndarray | None = None,
 ) -> dict[str, dict]:
     """Read all five counts from a warped (canonical-size) result frame.
 
     Returns ``{label: {"value": int, "digits": str, "min_score": float}}``.
     """
     gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
+    dx, dy = label_offset(gray, label_template)
     result: dict[str, dict] = {}
     for label, y in ROW_Y.items():
+        y += dy
         digits = ""
         scores = []
         for x in CELL_X:
+            x += dx
             roi = gray[y - SEARCH : y + CELL_H + SEARCH, x - SEARCH : x + CELL_W + SEARCH]
             best_digit, best_score = "?", -1.0
             for digit, tmpls in templates.items():
