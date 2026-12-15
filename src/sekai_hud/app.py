@@ -45,7 +45,7 @@ from . import templates
 from .calibration import Calibration, calibrate
 from .config import Config
 from .song import SongDatabase
-from .song_data import download_and_build
+from .song_data import download_and_build, fetch_jacket_image, title_bundle_map
 from .tracker import Tracker
 
 STATIC = Path(__file__).parent / "static"
@@ -375,6 +375,39 @@ def create_app(runtime: Runtime) -> FastAPI:
                 runtime._tracker.reset()
                 runtime.publish(runtime._tracker.snapshot())
         return JSONResponse(runtime.snapshot)
+
+    @app.get("/jacket/{title}")
+    async def jacket(title: str) -> Response:
+        """Jacket artwork for display, fetched once and cached locally.
+
+        Artwork is not bundled; it is downloaded per user on first
+        recognition and cached under data/jackets/.
+        """
+        def load() -> bytes | None:
+            bundle = ""
+            for song in SongDatabase(runtime.song_db_path).songs:
+                if song.get("title") == title and song.get("bundle"):
+                    bundle = song["bundle"]
+                    break
+            if not bundle:
+                bundle = title_bundle_map().get(title, "")
+            if not bundle:
+                return None
+            cache = (Path(runtime.config_path).resolve().parent
+                     / "data" / "jackets" / f"{bundle}.png")
+            if cache.exists():
+                return cache.read_bytes()
+            data = fetch_jacket_image(bundle)
+            if data:
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                cache.write_bytes(data)
+            return data
+
+        data = await asyncio.to_thread(load)
+        if not data:
+            raise HTTPException(404, "jacket not found")
+        return Response(data, media_type="image/png",
+                        headers={"Cache-Control": "max-age=86400"})
 
     @app.get("/api/config")
     async def get_config() -> JSONResponse:
