@@ -16,6 +16,14 @@
     border-radius: 16px; padding: 14px 18px; min-width: 260px;
     text-shadow: 0 1px 3px rgba(0,0,0,.6);
   }
+  #room {
+    position: absolute; left: 24px; top: 24px;
+    background: rgba(16, 18, 38, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 16px; padding: 12px 18px;
+    font-size: 30px; font-weight: 800; letter-spacing: .08em;
+    text-shadow: 0 1px 3px rgba(0,0,0,.6);
+  }
   #song { font-size: 21px; font-weight: 700; }
   #difficulty { font-size: 16px; font-weight: 700; opacity: .9; margin-bottom: 6px; }
   #status { font-size: 27px; font-weight: 800; letter-spacing: .04em; }
@@ -32,6 +40,7 @@
 </style>
 </head>
 <body>
+<div id="room" hidden></div>
 <div id="hud" hidden>
   <div id="song" hidden></div>
   <div id="difficulty" hidden></div>
@@ -42,6 +51,12 @@
 <script>
 const $ = id => document.getElementById(id);
 function render(s) {
+  if (s.room_id && s.show_room_id !== false) {
+    $('room').hidden = false;
+    $('room').textContent = '番号：' + s.room_id.split('').join(' ');
+  } else {
+    $('room').hidden = true;
+  }
   $('hud').hidden = !s.visible;
   if (!s.visible) return;
   if (s.song && s.song.title) {
