@@ -19,7 +19,8 @@
   #room { font-size: 24px; font-weight: 800; letter-spacing: .08em; margin-top: 6px; }
   #rank { font-size: 18px; font-weight: 700; color: #ffe9a8; }
   #counters { font-size: 17px; font-weight: 700; margin-top: 4px; line-height: 1.35; }
-  #diffgraph { display: block; margin-top: 6px; }
+  #diffgraph { display: block; margin-top: 2px; }
+  #difflegend { font-size: 13px; font-weight: 700; margin-top: 6px; }
   #song { font-size: 21px; font-weight: 700; }
   #difficulty { font-size: 16px; font-weight: 700; opacity: .9; margin-bottom: 6px; }
   #status { font-size: 27px; font-weight: 800; letter-spacing: .04em; }
@@ -41,6 +42,7 @@
   <div id="song" hidden></div>
   <div id="difficulty" hidden></div>
   <div id="room" hidden></div>
+  <div id="difflegend" hidden><span style="color:#ffb347">■ YOU</span> <span style="color:#4fc3ff">■ RIVAL</span></div>
   <canvas id="diffgraph" width="300" height="64" hidden></canvas>
   <div id="status"></div>
   <div id="score" hidden></div>
@@ -121,8 +123,10 @@ function render(s) {
 }
 function drawDiff(series) {
   const canvas = $('diffgraph');
-  if (!series.length) { canvas.hidden = true; return; }
-  canvas.hidden = false;
+  if (!series.length) {
+    canvas.hidden = true; $('difflegend').hidden = true; return;
+  }
+  canvas.hidden = false; $('difflegend').hidden = false;
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height, mid = H / 2;
   ctx.clearRect(0, 0, W, H);
@@ -131,7 +135,7 @@ function drawDiff(series) {
   const bw = Math.max(1, W / 240);
   series.forEach((v, i) => {
     const h = Math.max(-mid + 2, Math.min(mid - 2, v * 1.6));
-    ctx.fillStyle = v >= 0 ? '#ffb347' : '#4fc3ff';
+    ctx.fillStyle = v >= 0 ? '#ffb347' : '#4fc3ff';  // orange=YOU, blue=RIVAL
     ctx.fillRect(i * bw, mid - Math.max(h, 0), bw, Math.abs(h) || 1);
     if (h < 0) ctx.fillRect(i * bw, mid, bw, -h);
   });
