@@ -217,6 +217,14 @@ class Tracker:
 
         rank_result = read_rank_result(warped, self.digit_templates)
         if rank_result is not None:
+            # Cross-check with the final diff: a clear negative diff
+            # cannot be a WIN (template misread through the camera).
+            if self.diff_series and rank_result["outcome"] in ("WIN", "LOSE"):
+                final = self.diff_series[-1]
+                if final <= -2 and rank_result["outcome"] == "WIN":
+                    rank_result["outcome"] = "LOSE"
+                elif final >= 2 and rank_result["outcome"] == "LOSE":
+                    rank_result["outcome"] = "WIN"
             counts = rank_result["counts"]
             self.result = {
                 "counts": counts,
