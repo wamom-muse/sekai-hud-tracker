@@ -8,11 +8,13 @@ a local database of jacket hashes + titles + difficulty levels
 each user downloads them once from the settings page and only the
 hashes are kept (see ``song_data.py``).
 
-Difficulty is read from the colour of the bar under the jacket.
-Hues measured from real song-start screenshots for all six
-difficulties; APPEND is a pale pink (hue ~155, low saturation) and
-MASTER a saturated magenta (hue ~144), told apart by saturation.
-The play level then comes from the database.
+Difficulty is read from the difficulty word printed on the bar under
+the jacket, by template matching on a brightness/unsaturation feature
+image (white text on a saturated bar).  Colour alone proved unreliable
+through the camera (white balance / washout), so the bar colour --
+hues measured from real screenshots for all six difficulties -- is
+only a fallback when the word match is weak.  The play level then
+comes from the database.
 
 The same jacket crop also exists on the result screen (top-left), so
 recognition can be retried there if the song-start screen was missed.
@@ -86,7 +88,51 @@ class SongDatabase:
         return {**best, "distance": best_dist}
 
 
+_DIFFICULTY_TEMPLATES: dict[str, np.ndarray] | None = None
+
+
+def _difficulty_templates() -> dict[str, np.ndarray]:
+    global _DIFFICULTY_TEMPLATES
+    if _DIFFICULTY_TEMPLATES is None:
+        here = Path(__file__).parent / "templates"
+        _DIFFICULTY_TEMPLATES = {}
+        for name in ("EASY", "NORMAL", "HARD", "EXPERT", "MASTER", "APPEND"):
+            img = cv2.imread(str(here / f"difficulty_{name.lower()}.png"),
+                             cv2.IMREAD_GRAYSCALE)
+            if img is not None:
+                _DIFFICULTY_TEMPLATES[name] = img.astype(np.float32) / 255.0
+    return _DIFFICULTY_TEMPLATES
+
+
+def _difficulty_feature(warped_canonical: np.ndarray) -> np.ndarray:
+    """Bright-and-unsaturated feature: white text high, coloured bar low."""
+    roi = warped_canonical[1545:1615, 90:560]
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    return (hsv[:, :, 2].astype(np.float32) / 255.0) * (
+        (255 - hsv[:, :, 1].astype(np.float32)) / 255.0)
+
+
+def classify_difficulty_text(warped_canonical: np.ndarray) -> tuple[str | None, float]:
+    """Difficulty word template match; returns (name, score)."""
+    feature = _difficulty_feature(warped_canonical)
+    best, best_score = None, -1.0
+    for name, tpl in _difficulty_templates().items():
+        score = float(cv2.matchTemplate(feature, tpl,
+                                        cv2.TM_CCOEFF_NORMED).max())
+        if score > best_score:
+            best, best_score = name, score
+    return best, best_score
+
+
 def classify_difficulty(warped_canonical: np.ndarray) -> str | None:
+    """Difficulty: word template first, bar colour as fallback."""
+    name, score = classify_difficulty_text(warped_canonical)
+    if name is not None and score >= 0.70:
+        return name
+    return _classify_difficulty_colour(warped_canonical)
+
+
+def _classify_difficulty_colour(warped_canonical: np.ndarray) -> str | None:
     """Difficulty from the coloured bar under the song-start jacket."""
     y0, y1, x0, x1 = START_DIFFICULTY_ROI
     roi = warped_canonical[y0:y1, x0:x1]
