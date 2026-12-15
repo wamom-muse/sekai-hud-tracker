@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+assets/
+*.mov
+*.mp4
+calibration.json
+report.json
