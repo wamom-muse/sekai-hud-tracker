@@ -108,10 +108,35 @@ def test_rank_score_and_ap_fc():
     assert is_full_combo(fc) and not is_all_perfect(fc)
 
 
-def test_song_database_loads():
+def test_song_database_loads(tmp_path=None):
+    import json
+    import tempfile
+    from pathlib import Path
+
     from sekai_hud.song import SongDatabase
 
-    db = SongDatabase()
-    assert len(db.songs) > 700
-    titles = {s["title"] for s in db.songs}
-    assert "熱異常" in titles
+    # No bundled data: a missing file means an empty database.
+    assert SongDatabase(Path("data/songs.json.missing")).songs == []
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "songs.json"
+        path.write_text(json.dumps(
+            [{"title": "熱異常", "phash": "0" * 16, "levels": {"master": 32}}]))
+        db = SongDatabase(path)
+        assert db.songs[0]["title"] == "熱異常"
+
+
+def test_difficulty_hues():
+    import cv2
+    import numpy as np
+
+    from sekai_hud.song import START_DIFFICULTY_ROI, classify_difficulty
+
+    # (hue, saturation) measured from real song-start screenshots.
+    measured = {"EASY": (75, 235), "NORMAL": (97, 204), "HARD": (24, 255),
+                "EXPERT": (172, 187), "MASTER": (144, 224), "APPEND": (155, 132)}
+    y0, y1, x0, x1 = START_DIFFICULTY_ROI
+    for name, (hue, sat) in measured.items():
+        img = np.zeros((1668, 2388, 3), np.uint8)
+        hsv = np.uint8([[[hue, sat, 250]]])
+        img[y0:y1, x0:x1] = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)[0, 0]
+        assert classify_difficulty(img) == name, name
