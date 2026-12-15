@@ -140,7 +140,10 @@ class Tracker:
             playing = True
             if t - self._diff_last_t >= 0.25:
                 self._diff_last_t = t
-                self.diff_series.append(round(offset, 1))
+                # Bar boundary moves ~3.7 half-size px per diff point
+                # (measured +5 -> 18px, +9 -> 34px); the on-screen
+                # number is an integer, so store the estimate as int.
+                self.diff_series.append(int(round(offset / 3.7)))
                 self.diff_series = self.diff_series[-240:]
 
         if playing and not self._was_playing and self.state == "result":
