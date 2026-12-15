@@ -47,6 +47,14 @@ from .result_reader import (
 from .song import SongDatabase, recognize_song, recognize_song_result
 
 
+def _is_dialog(warped_canonical: np.ndarray) -> bool:
+    """Large white dialog in the centre (e.g. reward popup)."""
+    centre = warped_canonical[400:1300, 500:1900]
+    hsv = cv2.cvtColor(centre, cv2.COLOR_BGR2HSV)
+    white = (hsv[:, :, 2] > 220) & (hsv[:, :, 1] < 60)
+    return float(white.mean()) > 0.45
+
+
 @dataclass
 class Tracker:
     calibration: Calibration
@@ -164,18 +172,19 @@ class Tracker:
             return
 
         gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
-        roi = gray[850:980, 240:560]
+        roi = gray[800:1050, 200:700]
         score = float(
             cv2.matchTemplate(roi, self.result_label_template,
                               cv2.TM_CCOEFF_NORMED).max()
         )
         if score < 0.75:
-            self._note_other_screen(t)
+            self._note_other_screen(t, warped)
             return
-        counts = read_counts(warped, self.digit_templates)
+        counts = read_counts(warped, self.digit_templates,
+                             self.result_label_template)
         values = {label: c["value"] for label, c in counts.items()}
         if any(v is None for v in values.values()):
-            self._note_other_screen(t)
+            self._note_other_screen(t, warped)
             return
         candidate = {
             "counts": values,
@@ -196,9 +205,20 @@ class Tracker:
         self._other_since = None
         self.state = "result"
 
-    def _note_other_screen(self, t: float) -> None:
-        """Neither song-start, playing, nor result (e.g. song select)."""
+    def _note_other_screen(self, t: float,
+                           warped: np.ndarray | None = None) -> None:
+        """Neither song-start, playing, nor result (e.g. song select).
+
+        Transition screens between play and result (ALL PERFECT!!,
+        LIVE CLEAR!) and dialogs over the result (reward popup) must
+        keep the song display up; only leaving to song select hides it.
+        """
         if not self.visible:
+            return
+        if warped is not None and _is_dialog(warped):
+            # Reward popup etc. over the result screen.
+            self._result_gone_checks = 0
+            self._other_since = None
             return
         if self._result_seen:
             # Left the result screen: back to select/home, hide.
