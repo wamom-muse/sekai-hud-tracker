@@ -31,3 +31,14 @@ def test_event_counter_ap_fc_transitions():
     assert not counter.fc_alive
     assert counter.counts["GREAT"] == 1
     assert counter.counts["MISS"] == 1
+
+
+def test_combo_reset_detection():
+    from sekai_hud.combo import find_resets, near_reset
+
+    times = [i / 30 for i in range(120)]
+    widths = [170] * 60 + [50] * 60  # 3 digits -> 1 digit at t=2.0
+    resets = find_resets(times, widths)
+    assert len(resets) == 1
+    assert near_reset(2.0, resets)
+    assert not near_reset(0.5, resets)
