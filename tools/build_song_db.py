@@ -1,4 +1,4 @@
-"""Build src/sekai_hud/songs.json from master data + jacket images.
+"""Build data/songs.json from local master data + jacket images.
 
 Usage:
     python tools/build_song_db.py --jackets /path/to/jackets \
@@ -38,7 +38,8 @@ for m in musics:
         "levels": levels.get(m["id"], {}),
     })
 
-out = Path(__file__).parent.parent / "src/sekai_hud/songs.json"
+out = Path("data/songs.json")
+out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(json.dumps(songs, ensure_ascii=False), encoding="utf-8")
 print(f"{len(songs)} songs -> {out} ({out.stat().st_size // 1024} KiB), "
       f"missing jackets: {missing}")
