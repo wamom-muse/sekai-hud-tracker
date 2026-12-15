@@ -53,6 +53,29 @@
   <span class="note">MATCHING画面で認識してから4分間、曲情報とは別枠で表示します。</span>
 </div>
 
+<h2>ランクマッチ（手入力）</h2>
+<div class="row">
+  <label for="rankName">ランク</label>
+  <select id="rankName">
+    <option value="">なし</option>
+    <option>ブロンズ</option><option>シルバー</option><option>ゴールド</option>
+    <option>プラチナ</option><option>ダイヤモンド</option><option>マスター</option>
+  </select>
+  <label for="rankClass">クラス</label>
+  <input type="number" id="rankClass" min="1" max="5" style="width:4em">
+  <label for="rankStars">♪</label>
+  <input type="number" id="rankStars" min="0" max="5" style="width:4em">
+</div>
+<div class="row">
+  <label>WIN <input type="number" id="cntWin" min="0" style="width:5em"></label>
+  <label>LOSE <input type="number" id="cntLose" min="0" style="width:5em"></label>
+  <label>DRAW <input type="number" id="cntDraw" min="0" style="width:5em"></label>
+  <label>AP <input type="number" id="cntAp" min="0" style="width:5em"></label>
+  <label>FC <input type="number" id="cntFc" min="0" style="width:5em"></label>
+  <button id="applyRank" class="primary">保存</button>
+  <span class="note">rank_state.json に保存され、再起動後も残ります。認識で更新された値も自動で保存されます。</span>
+</div>
+
 <h2>キャリブレーション</h2>
 <p class="note">iPadでタイトル画面を表示した状態で、タイトル画面のスクリーンショットを指定して
 「キャリブレーション実行」を押してください。四隅のユーザーIDは自動でマスクされ、保存されるのは変換行列だけです。</p>
@@ -95,6 +118,17 @@ async function loadConfig() {
   $('flip').checked = config.flip_horizontal;
   $('showRoomId').checked = config.show_room_id !== false;
   $('titlePath').value = config.title_image_path || '';
+  const rs = await (await fetch('/api/rank-state')).json();
+  if (rs.rank) {
+    $('rankName').value = rs.rank.name || '';
+    $('rankClass').value = rs.rank.class || '';
+    $('rankStars').value = rs.rank.stars ?? '';
+  }
+  $('cntWin').value = rs.counters.win;
+  $('cntLose').value = rs.counters.lose;
+  $('cntDraw').value = rs.counters.draw;
+  $('cntAp').value = rs.counters.ap;
+  $('cntFc').value = rs.counters.fc;
   if (config.calibration) {
     $('calibResult').textContent =
       '保存済みキャリブレーションあり（インライア ' + config.calibration.inliers +
@@ -119,6 +153,19 @@ $('probe').onclick = async () => {
   const r = await (await fetch('/api/cameras')).json();
   $('probeResult').textContent = '開けたカメラ番号: ' +
     (r.cameras.length ? r.cameras.join(', ') : 'なし');
+};
+$('applyRank').onclick = async () => {
+  const name = $('rankName').value;
+  await fetch('/api/rank-state', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      rank: name ? {name, class: parseInt($('rankClass').value, 10) || null,
+                    stars: parseInt($('rankStars').value, 10) || 0} : null,
+      counters: {win: +$('cntWin').value || 0, lose: +$('cntLose').value || 0,
+                 draw: +$('cntDraw').value || 0, ap: +$('cntAp').value || 0,
+                 fc: +$('cntFc').value || 0},
+    }),
+  });
 };
 $('showRoomId').onchange = async () => {
   await saveConfig({show_room_id: $('showRoomId').checked});
