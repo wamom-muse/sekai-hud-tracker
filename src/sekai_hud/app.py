@@ -138,7 +138,7 @@ class Runtime:
         return {
             "visible": False,
             "state": "waiting", "song": None, "fc_alive": True,
-            "combo_breaks": 0, "result": None,
+            "combo_breaks": 0, "result": None, "room_id": None,
             "needs_calibration": self.config.calibration is None,
             "source_error": self.source_error,
         }
@@ -192,7 +192,7 @@ class Runtime:
         threading.Thread(target=run, daemon=True).start()
 
     def publish(self, snapshot: dict) -> None:
-        snapshot = {**snapshot,
+        snapshot = {**snapshot, "show_room_id": self.config.show_room_id,
                     "needs_calibration": self.config.calibration is None,
                     "source_error": self.source_error}
         if snapshot != self.snapshot:
