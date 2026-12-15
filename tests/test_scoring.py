@@ -42,3 +42,47 @@ def test_combo_reset_detection():
     assert len(resets) == 1
     assert near_reset(2.0, resets)
     assert not near_reset(0.5, resets)
+
+
+
+def test_apply_transform_rotation_and_flip():
+    import numpy as np
+
+    from sekai_hud.app import apply_transform
+
+    frame = np.zeros((1080, 1920, 3), np.uint8)
+    frame[0, 0] = (255, 255, 255)  # top-left marker
+    assert apply_transform(frame, 0, False).shape == (1080, 1920, 3)
+    assert apply_transform(frame, 90, False).shape == (1920, 1080, 3)
+    rotated = apply_transform(frame, 180, False)
+    assert rotated[-1, -1].any() and not rotated[0, 0].any()
+    flipped = apply_transform(frame, 0, True)
+    assert flipped[0, -1].any() and not flipped[0, 0].any()
+
+
+def test_config_roundtrip(tmp_path=None):
+    import tempfile
+    from pathlib import Path
+
+    from sekai_hud.config import Config
+
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "config.json"
+        cfg = Config(camera_index=3, rotate=180, flip_horizontal=True)
+        cfg.save(path)
+        loaded = Config.load(path)
+        assert loaded.camera_index == 3
+        assert loaded.rotate == 180
+        assert loaded.flip_horizontal is True
+        assert loaded.source_spec() == "camera:3"
+        assert Config.load(Path(td) / "missing.json").camera_index == 3
+
+
+def test_bundled_templates_load():
+    from sekai_hud import templates
+
+    assert set(templates.word_templates()) == {
+        "PERFECT", "GREAT", "GOOD", "BAD", "MISS"}
+    digits = templates.digit_templates()
+    assert {"0", "1", "2", "3", "4", "6", "8", "9"} <= set(digits)
+    assert templates.result_label_template().shape == (70, 225)
