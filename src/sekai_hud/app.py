@@ -132,10 +132,8 @@ class Runtime:
     # -- state ---------------------------------------------------------
     def _empty_snapshot(self) -> dict:
         return {
-            "state": "waiting", "song": None, "ap_alive": True,
-            "fc_alive": True,
-            "counts": {"PERFECT": 0, "GREAT": 0, "GOOD": 0, "BAD": 0, "MISS": 0},
-            "point_loss": 0, "result": None,
+            "state": "waiting", "song": None, "fc_alive": True,
+            "combo_breaks": 0, "result": None,
             "needs_calibration": self.config.calibration is None,
             "source_error": self.source_error,
         }
@@ -146,7 +144,6 @@ class Runtime:
             return
         self._tracker = Tracker(
             calibration=Calibration.from_dict(self.config.calibration),
-            word_templates=templates.word_templates(),
             digit_templates=templates.digit_templates(),
             result_label_template=templates.result_label_template(),
             lag_sec=self.config.lag_sec,
