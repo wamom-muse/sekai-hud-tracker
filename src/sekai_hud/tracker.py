@@ -202,9 +202,17 @@ class Tracker:
 
         rank = read_rank(warped)
         if rank is not None:
+            if rank["class"] is None and self.rank:
+                rank["class"] = self.rank.get("class")
             self.rank = rank
             self.visible = True
             self._other_since = None
+            # Back on the rank screen: previous match display clears.
+            self.song = None
+            self.result = None
+            self.diff_series = []
+            self._diff_seen_at = None
+            self.state = "waiting"
             return
 
         rank_result = read_rank_result(warped, self.digit_templates)
