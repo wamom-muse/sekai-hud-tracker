@@ -29,12 +29,10 @@
   #breakdown .good  { color: #8fd8ff; }
   #breakdown .bad   { color: #7dffc4; }
   #breakdown .miss  { color: #e8eaf6; }
-  #conn { position: absolute; right: 12px; top: 8px; font-size: 12px; opacity: .55; }
 </style>
 </head>
 <body>
-<div id="conn">connecting…</div>
-<div id="hud">
+<div id="hud" hidden>
   <div id="song" hidden></div>
   <div id="difficulty" hidden></div>
   <div id="status" class="fc">FC継続中</div>
@@ -44,6 +42,8 @@
 <script>
 const $ = id => document.getElementById(id);
 function render(s) {
+  $('hud').hidden = !s.visible;
+  if (!s.visible) return;
   if (s.song && s.song.title) {
     $('song').hidden = false;
     $('song').textContent = s.song.title;
@@ -96,10 +96,8 @@ function render(s) {
 }
 function connect() {
   const ws = new WebSocket('ws://' + location.host + '/ws');
-  ws.onopen = () => { $('conn').textContent = ''; };
   ws.onmessage = ev => render(JSON.parse(ev.data));
   ws.onclose = () => {
-    $('conn').textContent = 'reconnecting…';
     setTimeout(connect, 1000);
   };
 }
