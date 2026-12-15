@@ -23,11 +23,19 @@ def test_event_counter_ap_fc_transitions():
     for i in range(5):
         counter.feed(i * 0.1, _scores("PERFECT"))
     assert counter.ap_alive and counter.fc_alive
+    # A single GREAT detection is not enough to declare AP over.
     counter.feed(0.6, _scores("GREAT"))
+    assert counter.ap_alive and counter.fc_alive
+    # Two consecutive strong GREAT samples confirm it.
+    counter.feed(0.7, _scores("GREAT"))
     assert not counter.ap_alive and counter.fc_alive
     for i in range(5):
-        counter.feed(0.7 + i * 0.1, _scores("PERFECT"))
-    counter.feed(1.3, _scores("MISS"))
+        counter.feed(0.8 + i * 0.1, _scores("PERFECT"))
+    # A MISS word alone never ends FC; only a combo break does.
+    counter.feed(1.4, _scores("MISS"))
+    counter.feed(1.5, _scores("MISS"))
+    assert counter.fc_alive
+    counter.note_combo_break()
     assert not counter.fc_alive
     assert counter.counts["GREAT"] == 1
     assert counter.counts["MISS"] == 1
@@ -84,5 +92,5 @@ def test_bundled_templates_load():
     assert set(templates.word_templates()) == {
         "PERFECT", "GREAT", "GOOD", "BAD", "MISS"}
     digits = templates.digit_templates()
-    assert {"0", "1", "2", "3", "4", "6", "8", "9"} <= set(digits)
+    assert set(digits) == set("0123456789")
     assert templates.result_label_template().shape == (70, 225)
