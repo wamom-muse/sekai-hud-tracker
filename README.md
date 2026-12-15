@@ -19,7 +19,7 @@ OBSに入っているのは連携カメラの手元映像で、ゲーム画面�
 ランクマッチ・みんなでライブ対応は後段。設計の検討経緯は
 [docs/recognition-design.md](docs/recognition-design.md)。
 
-## 現在の状態: Phase 3（ブラウザソースとして動作）
+## 現在の状態: Phase 4（設定画面・回転対応）
 
 単体プロセスとして起動し、入力映像（カメラ／動画ファイル）から認識して
 ローカルサーバーでオーバーレイを配信する。OBS側はウィンドウキャプチャではなく
@@ -77,21 +77,24 @@ Phase 2ではコンボ表示の幅（桁数）の急落をコンボブレイク�
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-PYTHONPATH=src .venv/bin/python -m sekai_hud.app \
-  --source camera:0 \
-  --title-ref assets/pad_title.jpg \
-  --calib-frame assets/cam_title.jpg \
-  --save-calibration calibration.json \
-  --result-ref assets/pad_result.jpg \
-  --known-counts PERFECT=1134,GREAT=0048,GOOD=0003,BAD=0004,MISS=0008
-# OBSでブラウザソースを追加し http://127.0.0.1:8765/ を指定（1920x1080推奨）
+PYTHONPATH=src .venv/bin/python -m sekai_hud.app
 ```
 
-入力は `camera:INDEX`（連携カメラ／OBS仮想カメラ）、`video:path[,path2]`
-（録画デモ、`--speed 0` で高速再生）、`image:path`（静止画確認）。
-2回目以降は `--calibration calibration.json` でキャリブレーションを省略できる
-（カメラとiPadの位置が変わったら再キャリブレーション）。
-状態は `GET /state`、リセットは `POST /reset`。
+引数は不要。初回だけ `http://127.0.0.1:8765/settings` を開いて設定する。
+
+1. カメラ番号（既定3）と回転（0/90/180/270°、左右反転も可）を選び「カメラ設定を適用」。
+   プレビューで向きが正しいことを確認する（逆さま設置のカメラは180°）
+2. iPadにタイトル画面を表示し、タイトル画面スクショをアップロード（またはパス指定）して
+   「キャリブレーション実行」。射影変換後のプレビューで画面が正しく切り取れているか確認する
+3. OBSでブラウザソースを追加し `http://127.0.0.1:8765/` を指定（1920x1080推奨）
+
+設定は `config.json` に保存され、次回以降は起動するだけでよい。
+判定文字・数字テンプレートは同梱済み（`src/sekai_hud/templates/`）なので
+リザルト参照画像の指定は不要。ただし数字の5と7は参照スクショに無かったため
+テンプレート未収録で、その数字を含むリザルト件数は読み間違える。
+タイトルスクショの四隅（ユーザーID）はマスクされ、保存されるのは変換行列だけ。
+
+デモ・検証用に `--source video:path[,path2] --speed 0` の上書きも可能。
 
 ## 使い方（検証ハーネス）
 
@@ -119,7 +122,10 @@ PYTHONPATH=src .venv/bin/python -m sekai_hud.harness \
 - `src/sekai_hud/combo.py` — コンボ表示の幅によるブレイク検知（BAD/MISSゲート）
 - `src/sekai_hud/result_reader.py` — リザルト数字の読み取りと失点計算
 - `src/sekai_hud/tracker.py` — ライブ用状態機械（待機/プレイ中/リザルト、遅延集計）
-- `src/sekai_hud/app.py` — 単体アプリ（入力取得＋FastAPI/WebSocket配信）
+- `src/sekai_hud/app.py` — 単体アプリ（入力取得・回転補正＋FastAPI/WebSocket配信、設定API）
+- `src/sekai_hud/config.py` — 設定の永続化（config.json）
+- `src/sekai_hud/templates.py` + `templates/` — 同梱の判定文字・数字テンプレート
+- `src/sekai_hud/static/settings.html` — 設定画面（カメラ選択・回転・キャリブレーション）
 - `src/sekai_hud/static/overlay.html` — OBSブラウザソース用透過オーバーレイ
 - `src/sekai_hud/harness.py` — オフライン検証CLI
 - `tests/` — 失点計算とAP/FC状態遷移のテスト
