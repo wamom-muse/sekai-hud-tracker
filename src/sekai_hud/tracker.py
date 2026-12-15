@@ -10,6 +10,12 @@ worse than no live count.  Instead:
 - During play: watch only the combo display.  A combo break (width
   collapse) ends FC; nothing else is claimed live.  AP cannot be
   known from the combo, so it is only judged at the result.
+- Visibility: the overlay shows nothing at startup.  It appears when
+  the song-start jacket is recognized, stays through play and the
+  result screen, and hides again once the result screen is left
+  (back to song select, where many jackets are on screen) or after
+  15s on an unrecognized screen (quit mid-song; the LIVE CLEAR to
+  result gap measured ~9s, so the timeout must exceed that).
 - Result screen: read the judgment counts and compute the rank-match
   score (PERFECT 3 / GREAT 2 / GOOD 1 / BAD,MISS 0), the point loss
   (GREAT -1 / GOOD -2 / BAD,MISS -3), ALL PERFECT (only PERFECT) and
@@ -50,6 +56,7 @@ class Tracker:
     lag_sec: float = 0.8
 
     state: str = "waiting"  # waiting | playing | result
+    visible: bool = False
     song: dict | None = None
     fc_alive: bool = True
     combo_breaks: int = 0
@@ -59,9 +66,13 @@ class Tracker:
     _breaks_noted: set = field(default_factory=set)
     _last_slow_check: float = 0.0
     _was_playing: bool = False
+    _result_seen: bool = False
+    _result_gone_checks: int = 0
+    _other_since: float | None = None
 
     def reset(self) -> None:
         self.state = "waiting"
+        self.visible = False
         self.song = None
         self.fc_alive = True
         self.combo_breaks = 0
@@ -70,8 +81,15 @@ class Tracker:
         self._processed_until = -1.0
         self._breaks_noted.clear()
         self._was_playing = False
+        self._result_seen = False
+        self._result_gone_checks = 0
+        self._other_since = None
 
     def _new_song(self, song: dict) -> None:
+        self.visible = True
+        self._result_seen = False
+        self._result_gone_checks = 0
+        self._other_since = None
         self.song = song
         self.fc_alive = True
         self.combo_breaks = 0
@@ -92,6 +110,7 @@ class Tracker:
         self._was_playing = playing
 
         if playing:
+            self._other_since = None
             self.state = "playing"
             self._samples.append((t, combo_width(warped_half)))
             self._process_lagged(t)
@@ -101,7 +120,7 @@ class Tracker:
 
         if not playing and t - self._last_slow_check >= 1.0:
             self._last_slow_check = t
-            self._check_slow_screens(frame)
+            self._check_slow_screens(frame, t)
 
         return self.snapshot()
 
@@ -129,7 +148,7 @@ class Tracker:
             self._process_lagged(self._samples[-1][0] + self.lag_sec + 1.0)
 
     # -- song-start / result screens (checked once a second) ---------------
-    def _check_slow_screens(self, frame: np.ndarray) -> None:
+    def _check_slow_screens(self, frame: np.ndarray, t: float) -> None:
         warped = self.calibration.warp(frame, scale=1.0)
 
         song = recognize_song(warped, self.song_db)
@@ -139,6 +158,8 @@ class Tracker:
                 self._new_song(song)
             elif self.song.get("difficulty") is None:
                 self.song = song
+            self.visible = True
+            self._other_since = None
             self.state = "waiting"
             return
 
@@ -149,10 +170,12 @@ class Tracker:
                               cv2.TM_CCOEFF_NORMED).max()
         )
         if score < 0.75:
+            self._note_other_screen(t)
             return
         counts = read_counts(warped, self.digit_templates)
         values = {label: c["value"] for label, c in counts.items()}
         if any(v is None for v in values.values()):
+            self._note_other_screen(t)
             return
         candidate = {
             "counts": values,
@@ -167,11 +190,33 @@ class Tracker:
             self.result = candidate
         if self.song is None:
             self.song = recognize_song_result(warped, self.song_db)
+        self.visible = True
+        self._result_seen = True
+        self._result_gone_checks = 0
+        self._other_since = None
         self.state = "result"
+
+    def _note_other_screen(self, t: float) -> None:
+        """Neither song-start, playing, nor result (e.g. song select)."""
+        if not self.visible:
+            return
+        if self._result_seen:
+            # Left the result screen: back to select/home, hide.
+            self._result_gone_checks += 1
+            if self._result_gone_checks >= 2:
+                self.reset()
+            return
+        if self._other_since is None:
+            self._other_since = t
+        elif t - self._other_since >= 15.0:
+            # Quit mid-song or similar.  The LIVE CLEAR -> result gap
+            # measured ~9s, so this must stay comfortably above it.
+            self.reset()
 
     # -- overlay state ------------------------------------------------------
     def snapshot(self) -> dict:
         return {
+            "visible": self.visible,
             "state": self.state,
             "song": self.song,
             "fc_alive": self.fc_alive,
