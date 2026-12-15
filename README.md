@@ -19,12 +19,28 @@ OBSに入っているのは連携カメラの手元映像で、ゲーム画面�
 ランクマッチ・みんなでライブ対応は後段。設計の検討経緯は
 [docs/recognition-design.md](docs/recognition-design.md)。
 
-## 現在の状態: Phase 2（判定検知の改善）
+## 現在の状態: Phase 3（ブラウザソースとして動作）
 
-録画ファイル入力で「キャリブレーション → 射影変換 → 判定イベント検知 →
-リザルト読み取り」までを通し、既知のリザルトと比べて精度を測れる状態。
-ライブ取得（OBS仮想カメラ / obs-websocket / カメラ直接）は未実装で、
-取得方式は後から差し替え可能にしてある。
+単体プロセスとして起動し、入力映像（カメラ／動画ファイル）から認識して
+ローカルサーバーでオーバーレイを配信する。OBS側はウィンドウキャプチャではなく
+ブラウザソースで `http://127.0.0.1:8765/` を表示するだけ。同じURLは
+ブラウザで開けば単体プレビューにもなる。
+
+```
+[入力] 連携カメラ / OBS仮想カメラ / 動画ファイル
+  -> [このプロセス] キャリブレーション・判定/リザルト認識
+  -> [HTTP/WebSocket] -> [OBSブラウザソース] 透過オーバーレイ
+```
+
+入力がOBS仮想カメラ（プログラム出力）の場合は、オーバーレイがiPad画面に
+重ならない位置に置くこと（自分の表示を読み返すフィードバック防止）。
+連携カメラ直接入力ならフィードバックはないが、OBSと同時使用できるかは
+配信Macでの実機確認が必要。
+
+録画2本を入力に最後まで流すE2E確認済み: 判定カウントはPhase 2と一致
+（GREAT 35 / GOOD 13 / BAD 3 / MISS 16、推定失点118）、リザルト画面を
+検知して確定値（1134/48/3/4/8、失点90）へ自動で切り替わった。
+判定集計はコンボゲートのため約0.8秒遅延する（`--lag` で調整可）。
 
 ### 実測結果（熱異常 MASTER、OBS録画2本・合計130秒）
 
@@ -57,6 +73,26 @@ Phase 2ではコンボ表示の幅（桁数）の急落をコンボブレイク�
 処理速度は録画130秒に対して約112秒（30fpsサンプリング）。
 ワープは画面のバウンディングボックス内に限定済みで、残りは動画デコードが支配的。
 
+## 使い方（ブラウザソース）
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+PYTHONPATH=src .venv/bin/python -m sekai_hud.app \
+  --source camera:0 \
+  --title-ref assets/pad_title.jpg \
+  --calib-frame assets/cam_title.jpg \
+  --save-calibration calibration.json \
+  --result-ref assets/pad_result.jpg \
+  --known-counts PERFECT=1134,GREAT=0048,GOOD=0003,BAD=0004,MISS=0008
+# OBSでブラウザソースを追加し http://127.0.0.1:8765/ を指定（1920x1080推奨）
+```
+
+入力は `camera:INDEX`（連携カメラ／OBS仮想カメラ）、`video:path[,path2]`
+（録画デモ、`--speed 0` で高速再生）、`image:path`（静止画確認）。
+2回目以降は `--calibration calibration.json` でキャリブレーションを省略できる
+（カメラとiPadの位置が変わったら再キャリブレーション）。
+状態は `GET /state`、リセットは `POST /reset`。
+
 ## 使い方（検証ハーネス）
 
 参照スクショは自分のものを `assets/`（gitignore対象）に置く。
@@ -82,6 +118,9 @@ PYTHONPATH=src .venv/bin/python -m sekai_hud.harness \
 - `src/sekai_hud/judgment.py` — 判定イベント検知とプレイ画面ゲート
 - `src/sekai_hud/combo.py` — コンボ表示の幅によるブレイク検知（BAD/MISSゲート）
 - `src/sekai_hud/result_reader.py` — リザルト数字の読み取りと失点計算
+- `src/sekai_hud/tracker.py` — ライブ用状態機械（待機/プレイ中/リザルト、遅延集計）
+- `src/sekai_hud/app.py` — 単体アプリ（入力取得＋FastAPI/WebSocket配信）
+- `src/sekai_hud/static/overlay.html` — OBSブラウザソース用透過オーバーレイ
 - `src/sekai_hud/harness.py` — オフライン検証CLI
 - `tests/` — 失点計算とAP/FC状態遷移のテスト
 
