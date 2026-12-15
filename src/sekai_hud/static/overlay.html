@@ -83,15 +83,10 @@ function render(s) {
       '<span class="bad">BAD ' + c.BAD + '</span> ' +
       '<span class="miss">MISS ' + c.MISS + '</span>';
   } else {
+    // During play only the song info shows (no FC status).
     $('score').hidden = true;
     $('breakdown').hidden = true;
-    if (s.fc_alive) {
-      status.textContent = 'FC継続中';
-      status.className = 'fc';
-    } else {
-      status.textContent = 'FC終了';
-      status.className = 'done';
-    }
+    status.textContent = '';
   }
 }
 function connect() {
