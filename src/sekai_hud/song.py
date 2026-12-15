@@ -3,15 +3,15 @@
 The song-start screen shows the jacket large at bottom-left with the
 difficulty label under it, for a few seconds before the chart starts.
 We crop that jacket, compute a perceptual hash, and match it against
-a bundled database of jacket hashes + titles + difficulty levels
-(``songs.json``, built by ``tools/build_song_db.py`` from the game's
-master data and jacket images -- only hashes and metadata are bundled,
-not the artwork itself).
+a local database of jacket hashes + titles + difficulty levels
+(``data/songs.json``).  Artwork and master data are not bundled:
+each user downloads them once from the settings page and only the
+hashes are kept (see ``song_data.py``).
 
-Difficulty is read from the colour of the bar under the jacket
-(EASY green / NORMAL blue / HARD orange / EXPERT red / MASTER magenta).
-Only MASTER has been verified against a real capture so far; APPEND
-has no single colour and currently falls back to the nearest hue.
+Difficulty is read from the colour of the bar under the jacket.
+Hues measured from real song-start screenshots for all six
+difficulties; APPEND is a pale pink (hue ~155, low saturation) and
+MASTER a saturated magenta (hue ~144), told apart by saturation.
 The play level then comes from the database.
 
 The same jacket crop also exists on the result screen (top-left), so
@@ -26,7 +26,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-_DB_PATH = Path(__file__).parent / "songs.json"
+_DB_PATH = Path("data/songs.json")
 
 # Jacket ROI on the song-start screen, canonical (2388x1668) coords.
 START_JACKET_ROI = (1060, 1565, 165, 670)  # y0, y1, x0, x1
@@ -36,12 +36,14 @@ START_DIFFICULTY_ROI = (1545, 1605, 90, 640)
 RESULT_JACKET_ROI = (40, 180, 290, 430)
 
 # Difficulty bar colours in HSV hue (OpenCV 0-179), approximate.
+# Measured from song-start screenshots (OpenCV hue 0-179).
 _DIFFICULTY_HUES = {
-    "EASY": 60,     # green
-    "NORMAL": 100,  # blue
-    "HARD": 20,     # orange
-    "EXPERT": 175,  # red/pink
-    "MASTER": 150,  # magenta/purple
+    "EASY": 75,     # green
+    "NORMAL": 97,   # cyan-blue
+    "HARD": 24,     # yellow
+    "EXPERT": 172,  # red-pink
+    "MASTER": 144,  # saturated magenta
+    "APPEND": 155,  # pale pink
 }
 
 
@@ -94,6 +96,10 @@ def classify_difficulty(warped_canonical: np.ndarray) -> str | None:
     if mask.sum() < 200:
         return None
     hue = float(np.median(hsv[:, :, 0][mask]))
+    saturation = float(np.median(hsv[:, :, 1][mask]))
+    # APPEND's pale pink vs MASTER's saturated magenta.
+    if 135 <= hue <= 165:
+        return "APPEND" if saturation < 170 else "MASTER"
     return min(
         _DIFFICULTY_HUES,
         key=lambda name: min(abs(hue - _DIFFICULTY_HUES[name]),
