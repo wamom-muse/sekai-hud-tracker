@@ -5,3 +5,4 @@ assets/
 *.mp4
 calibration.json
 report.json
+config.json
