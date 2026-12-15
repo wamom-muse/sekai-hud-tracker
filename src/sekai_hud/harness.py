@@ -30,6 +30,7 @@ from pathlib import Path
 import cv2
 
 from .calibration import calibrate
+from .combo import combo_width, find_resets, near_reset
 from .judgment import EventCounter, build_word_templates, classify_frame, is_playing
 from .result_reader import build_digit_templates, point_loss, read_counts
 
@@ -42,14 +43,21 @@ def parse_known_counts(text: str) -> dict[str, str]:
     return counts
 
 
-def scan_video(path: str, calibration, templates, counter: EventCounter,
-               sample_every: int = 2) -> dict:
+def scan_video(path: str, calibration, templates,
+               sample_every: int = 2) -> tuple[dict, list]:
+    """Collect per-sample judgment scores and combo widths.
+
+    Counting happens afterwards (see count_events) because the combo
+    gate needs to know about breaks slightly after the judgment word
+    appears.  Live use will buffer samples by the same window.
+    """
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
         raise SystemExit(f"cannot open video: {path}")
     fps = cap.get(cv2.CAP_PROP_FPS) or 60.0
     frames = 0
     started = time.time()
+    samples = []  # (t, scores, combo_width)
     while True:
         ok, frame = cap.read()
         if not ok:
@@ -57,16 +65,38 @@ def scan_video(path: str, calibration, templates, counter: EventCounter,
         if frames % sample_every == 0:
             warped = calibration.warp(frame, scale=0.5)
             if is_playing(warped):
-                counter.feed(frames / fps, classify_frame(warped, templates))
+                samples.append((
+                    frames / fps,
+                    classify_frame(warped, templates),
+                    combo_width(warped),
+                ))
         frames += 1
     cap.release()
-    return {
+    info = {
         "path": path,
         "frames": frames,
         "fps": fps,
         "duration_sec": round(frames / fps, 1),
         "scan_wall_sec": round(time.time() - started, 1),
     }
+    return info, samples
+
+
+def count_events(samples: list, threshold: float) -> tuple[EventCounter, list]:
+    """Count judgment events, gating BAD/MISS on combo breaks."""
+    times = [t for t, _, _ in samples]
+    widths = [w for _, _, w in samples]
+    resets = find_resets(times, widths)
+    counter = EventCounter(threshold=threshold)
+    for t, scores, _ in samples:
+        scores = dict(scores)
+        if not near_reset(t, resets):
+            # A BAD/MISS with no combo break nearby is almost always a
+            # note shape matching the word template.
+            scores["BAD"] -= 0.3
+            scores["MISS"] -= 0.3
+        counter.feed(t, scores)
+    return counter, resets
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -101,9 +131,15 @@ def main(argv: list[str] | None = None) -> int:
     word_templates = build_word_templates(result_ref)
     digit_templates = build_digit_templates(result_ref, known)
 
-    counter = EventCounter(threshold=args.threshold)
-    videos = [scan_video(v, calibration, word_templates, counter)
-              for v in args.video]
+    videos = []
+    samples = []
+    offset = 0.0
+    for v in args.video:
+        info, video_samples = scan_video(v, calibration, word_templates)
+        videos.append(info)
+        samples.extend((t + offset, sc, w) for t, sc, w in video_samples)
+        offset += info["duration_sec"]
+    counter, resets = count_events(samples, args.threshold)
 
     report: dict = {
         "calibration": {
@@ -113,6 +149,7 @@ def main(argv: list[str] | None = None) -> int:
         },
         "videos": videos,
         "judgment_events_detected": counter.counts,
+        "combo_resets_detected": [round(r, 2) for r in resets],
         "ap_alive_at_end": counter.ap_alive,
         "fc_alive_at_end": counter.fc_alive,
         "events": counter.events,
