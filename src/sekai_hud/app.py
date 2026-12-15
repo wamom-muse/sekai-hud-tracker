@@ -139,6 +139,9 @@ class Runtime:
             "visible": False,
             "state": "waiting", "song": None, "fc_alive": True,
             "combo_breaks": 0, "result": None, "room_id": None,
+            "rank": None, "counters": {"win": 0, "lose": 0, "draw": 0,
+                                       "ap": 0, "fc": 0},
+            "diff_series": [],
             "needs_calibration": self.config.calibration is None,
             "source_error": self.source_error,
         }

@@ -44,6 +44,7 @@ from .result_reader import (
     rank_score,
     read_counts,
 )
+from .rank import diff_offset, read_rank, read_rank_result
 from .room import recognize_room_id
 from .song import SongDatabase, recognize_song, recognize_song_result
 
@@ -78,14 +79,21 @@ class Tracker:
     _pending_song: dict | None = None
     room_id: str | None = None
     _room_seen_at: float | None = None
+    rank: dict | None = None
+    counters: dict = field(default_factory=lambda: {
+        "win": 0, "lose": 0, "draw": 0, "ap": 0, "fc": 0})
+    diff_series: list = field(default_factory=list)
+    _diff_last_t: float = 0.0
+    _rank_result_sig: str | None = None
     _result_seen: bool = False
     _result_gone_checks: int = 0
     _other_since: float | None = None
 
-    def reset(self) -> None:
+    def reset(self, keep_session: bool = False) -> None:
         self.state = "waiting"
         self.visible = False
-        self.song = None
+        if not keep_session or self.rank is None:
+            self.song = None
         self.fc_alive = True
         self.combo_breaks = 0
         self.result = None
@@ -98,6 +106,11 @@ class Tracker:
         self._other_since = None
         self.room_id = None
         self._room_seen_at = None
+        if not keep_session:
+            self.rank = None
+            self.counters = {"win": 0, "lose": 0, "draw": 0, "ap": 0, "fc": 0}
+            self.diff_series = []
+            self._rank_result_sig = None
 
     def _new_song(self, song: dict) -> None:
         self.visible = True
@@ -111,12 +124,24 @@ class Tracker:
         self._samples.clear()
         self._processed_until = -1.0
         self._breaks_noted.clear()
+        if song is not None:
+            self.diff_series = []
+            self._rank_result_sig = None
 
     # -- per-frame entry point -------------------------------------------
     def feed_frame(self, frame: np.ndarray, t: float | None = None) -> dict:
         t = time.monotonic() if t is None else t
         warped_half = self.calibration.warp(frame, scale=0.5)
         playing = is_playing(warped_half)
+        offset = diff_offset(warped_half)
+        if offset is not None:
+            # Rank-match play: sample the YOU/RIVAL bar boundary
+            # (top-left only, cheap) for the situation graph.
+            playing = True
+            if t - self._diff_last_t >= 0.25:
+                self._diff_last_t = t
+                self.diff_series.append(round(offset, 1))
+                self.diff_series = self.diff_series[-240:]
 
         if playing and not self._was_playing and self.state == "result":
             # Next song started without a recognized song-start screen.
@@ -132,7 +157,7 @@ class Tracker:
             self._flush()
             self.state = "waiting"
 
-        if not playing and t - self._last_slow_check >= 1.0:
+        if not playing and t - self._last_slow_check >= (0.5 if self.rank else 1.0):
             self._last_slow_check = t
             self._check_slow_screens(frame, t)
 
@@ -170,7 +195,41 @@ class Tracker:
             self.room_id = room
             self._room_seen_at = t
 
-        song = recognize_song(warped, self.song_db)
+        rank = read_rank(warped)
+        if rank is not None:
+            self.rank = rank
+            self.visible = True
+            self._other_since = None
+            return
+
+        rank_result = read_rank_result(warped, self.digit_templates)
+        if rank_result is not None:
+            counts = rank_result["counts"]
+            self.result = {
+                "counts": counts,
+                "rank_score": rank_score(counts),
+                "point_loss": point_loss(counts),
+                "all_perfect": is_all_perfect(counts),
+                "full_combo": is_full_combo(counts),
+                "min_score": rank_result["min_score"],
+                "outcome": rank_result["outcome"],
+            }
+            sig = rank_result["outcome"] + str(counts)
+            if sig != self._rank_result_sig:
+                self._rank_result_sig = sig
+                self.counters[rank_result["outcome"].lower()] += 1
+                if is_all_perfect(counts):
+                    self.counters["ap"] += 1
+                elif is_full_combo(counts):
+                    self.counters["fc"] += 1
+            self.visible = True
+            self._result_seen = True
+            self._result_gone_checks = 0
+            self.state = "result"
+            return
+
+        song = None if self.state == "result" else recognize_song(
+            warped, self.song_db, relaxed=self.rank is not None)
         if song is not None:
             same = (self.song is not None
                     and song["title"] == self.song["title"]
@@ -247,14 +306,14 @@ class Tracker:
             # Left the result screen: back to select/home, hide.
             self._result_gone_checks += 1
             if self._result_gone_checks >= 2:
-                self.reset()
+                self.reset(keep_session=True)
             return
         if self._other_since is None:
             self._other_since = t
-        elif t - self._other_since >= 15.0:
+        elif t - self._other_since >= (25.0 if self.rank else 15.0):
             # Quit mid-song or similar.  The LIVE CLEAR -> result gap
             # measured ~9s, so this must stay comfortably above it.
-            self.reset()
+            self.reset(keep_session=True)
 
     # -- overlay state ------------------------------------------------------
     def snapshot(self, t: float | None = None) -> dict:
@@ -275,4 +334,7 @@ class Tracker:
             "combo_breaks": self.combo_breaks,
             "result": self.result,
             "room_id": room_id,
+            "rank": self.rank,
+            "counters": self.counters,
+            "diff_series": self.diff_series,
         }
