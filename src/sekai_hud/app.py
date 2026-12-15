@@ -123,6 +123,7 @@ class Runtime:
         self.latest_frame: np.ndarray | None = None  # after transform
         self.source_ended = False
         self.source_error: str | None = None
+        self.rank_state = self._load_rank_state()
         self.snapshot: dict = self._empty_snapshot()
         self._tracker: Tracker | None = None
         self.song_data_status: dict = {"state": "idle", "done": 0, "total": 0,
@@ -139,12 +140,57 @@ class Runtime:
             "visible": False,
             "state": "waiting", "song": None, "fc_alive": True,
             "combo_breaks": 0, "result": None, "room_id": None,
-            "rank": None, "counters": {"win": 0, "lose": 0, "draw": 0,
-                                       "ap": 0, "fc": 0},
+            "rank": self.rank_state["rank"],
+            "counters": dict(self.rank_state["counters"]),
             "diff_series": [],
             "needs_calibration": self.config.calibration is None,
             "source_error": self.source_error,
         }
+
+    @property
+    def rank_state_path(self) -> Path:
+        return Path(self.config_path).resolve().parent / "rank_state.json"
+
+    def _load_rank_state(self) -> dict:
+        state = {"rank": None,
+                 "counters": {"win": 0, "lose": 0, "draw": 0,
+                              "ap": 0, "fc": 0}}
+        try:
+            data = json.loads(self.rank_state_path.read_text(
+                encoding="utf-8"))
+            if isinstance(data.get("rank"), dict):
+                state["rank"] = data["rank"]
+            for key in state["counters"]:
+                state["counters"][key] = int(
+                    data.get("counters", {}).get(key, 0))
+        except Exception:
+            pass
+        return state
+
+    def _save_rank_state(self) -> None:
+        try:
+            self.rank_state_path.write_text(
+                json.dumps(self.rank_state, ensure_ascii=False, indent=2),
+                encoding="utf-8")
+        except Exception:
+            pass
+
+    def set_rank_state(self, patch: dict) -> dict:
+        """Manual edit from the settings page; persisted to JSON."""
+        with self.lock:
+            if "rank" in patch:
+                self.rank_state["rank"] = patch["rank"]
+            if "counters" in patch:
+                for key in self.rank_state["counters"]:
+                    if key in patch["counters"]:
+                        self.rank_state["counters"][key] = max(
+                            0, int(patch["counters"][key]))
+            self._save_rank_state()
+            if self._tracker is not None:
+                self._tracker.rank = self.rank_state["rank"]
+                self._tracker.counters = dict(self.rank_state["counters"])
+                self.publish(self._tracker.snapshot())
+        return self.rank_state
 
     @property
     def song_db_path(self) -> Path:
@@ -164,6 +210,8 @@ class Runtime:
             song_db=SongDatabase(self.song_db_path),
             lag_sec=self.config.lag_sec,
         )
+        self._tracker.rank = self.rank_state["rank"]
+        self._tracker.counters = dict(self.rank_state["counters"])
 
     def download_song_data(self) -> None:
         """Fetch jackets/master data and build data/songs.json (thread)."""
@@ -195,6 +243,12 @@ class Runtime:
         threading.Thread(target=run, daemon=True).start()
 
     def publish(self, snapshot: dict) -> None:
+        if snapshot.get("counters") is not None and (
+                snapshot["counters"] != self.rank_state["counters"]
+                or snapshot.get("rank") != self.rank_state["rank"]):
+            self.rank_state = {"rank": snapshot.get("rank"),
+                               "counters": dict(snapshot["counters"])}
+            self._save_rank_state()
         snapshot = {**snapshot, "show_room_id": self.config.show_room_id,
                     "needs_calibration": self.config.calibration is None,
                     "source_error": self.source_error}
@@ -408,6 +462,14 @@ def create_app(runtime: Runtime) -> FastAPI:
             raise HTTPException(404, "jacket not found")
         return Response(data, media_type="image/png",
                         headers={"Cache-Control": "max-age=86400"})
+
+    @app.get("/api/rank-state")
+    async def get_rank_state() -> JSONResponse:
+        return JSONResponse(runtime.rank_state)
+
+    @app.post("/api/rank-state")
+    async def post_rank_state(patch: dict) -> JSONResponse:
+        return JSONResponse(runtime.set_rank_state(patch))
 
     @app.get("/api/config")
     async def get_config() -> JSONResponse:
