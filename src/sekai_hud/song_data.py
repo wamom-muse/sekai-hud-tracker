@@ -49,6 +49,29 @@ def _fetch_jacket_hash(bundle: str) -> tuple[str, str | None]:
         return bundle, None
 
 
+_TITLE_BUNDLES: dict[str, str] | None = None
+
+
+def title_bundle_map() -> dict[str, str]:
+    """Title -> asset bundle, fetched once (for jacket display)."""
+    global _TITLE_BUNDLES
+    if _TITLE_BUNDLES is None:
+        musics = _fetch_json(f"{MASTER_BASE}/musics.json")
+        _TITLE_BUNDLES = {m["title"]: m.get("assetbundleName", "")
+                          for m in musics}
+    return _TITLE_BUNDLES
+
+
+def fetch_jacket_image(bundle: str) -> bytes | None:
+    try:
+        req = urllib.request.Request(JACKET_URL.format(b=bundle),
+                                     headers=_HEADERS)
+        with urllib.request.urlopen(req, timeout=30) as res:
+            return res.read()
+    except Exception:
+        return None
+
+
 def download_and_build(dest: Path, progress=None) -> dict:
     """Download master data + jackets, write hash DB to ``dest``.
 
@@ -83,6 +106,7 @@ def download_and_build(dest: Path, progress=None) -> dict:
             "title": m["title"],
             "phash": value,
             "levels": levels.get(m["id"], {}),
+            "bundle": m.get("assetbundleName", ""),
         })
 
     dest.parent.mkdir(parents=True, exist_ok=True)
