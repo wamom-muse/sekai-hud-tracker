@@ -113,8 +113,19 @@ def read_rank_result(warped: np.ndarray,
     gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
     white = np.where(gray > 200, 255, 0).astype(np.uint8)
     outcome = None
+    # DRAW shows on both banners (and centre-screen just before the
+    # result), so check it first; rendered template, unverified live.
+    draw_tpl = _tpl("rank_draw.png")
+    if draw_tpl is not None:
+        for roi in (white[40:210, 150:800], white[40:210, 1600:2300]):
+            if float(cv2.matchTemplate(roi, draw_tpl,
+                                       cv2.TM_CCOEFF_NORMED).max()) > 0.5:
+                outcome = "DRAW"
+                break
     for label, tpl_name in [("WIN", "rank_win.png"),
                             ("LOSE", "rank_lose.png")]:
+        if outcome is not None:
+            break
         tpl = _tpl(tpl_name)
         if tpl is None:
             continue
