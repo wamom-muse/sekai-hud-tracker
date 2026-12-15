@@ -91,7 +91,7 @@ def diff_offset(warped_half: np.ndarray) -> float | None:
     oc = np.where(orange.any(axis=0))[0]
     bc = np.where(blue.any(axis=0))[0]
     boundary = (oc.max() + bc.min()) / 2 + 125  # half-size x
-    centre = 265  # canonical 530
+    centre = 263  # canonical 526; 0 often read as -1 at 265
     return float(boundary - centre)
 
 
