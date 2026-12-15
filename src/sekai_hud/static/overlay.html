@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>sekai-hud-tracker overlay</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; background: transparent; overflow: hidden;
+    font-family: "Hiragino Sans", "Noto Sans JP", sans-serif;
+    color: #fff;
+  }
+  #hud {
+    position: absolute; left: 24px; bottom: 24px;
+    background: rgba(16, 18, 38, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 16px; padding: 14px 18px; min-width: 240px;
+    text-shadow: 0 1px 3px rgba(0,0,0,.6);
+  }
+  #song { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
+  #status { font-size: 26px; font-weight: 800; letter-spacing: .04em; }
+  #status.ap { color: #ffd7f4; }
+  #status.fc { color: #b8f1ff; }
+  #status.done { color: #cfd3e6; }
+  #loss { font-size: 40px; font-weight: 800; line-height: 1.1; }
+  #loss small { font-size: 16px; font-weight: 600; opacity: .8; }
+  #breakdown { font-size: 17px; font-weight: 600; opacity: .95; margin-top: 4px; }
+  #breakdown .great { color: #ff9ede; }
+  #breakdown .good  { color: #8fd8ff; }
+  #breakdown .bad   { color: #7dffc4; }
+  #breakdown .miss  { color: #e8eaf6; }
+  #conn { position: absolute; right: 12px; top: 8px; font-size: 12px; opacity: .55; }
+</style>
+</head>
+<body>
+<div id="conn">connecting…</div>
+<div id="hud">
+  <div id="song" hidden></div>
+  <div id="status" class="ap">AP継続中</div>
+  <div id="loss">-0 <small>失点</small></div>
+  <div id="breakdown"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+function render(s) {
+  const counts = (s.state === 'result' && s.result) ? s.result.counts : s.counts;
+  const loss = (s.state === 'result' && s.result) ? s.result.point_loss : s.point_loss;
+  if (s.song && s.song.title) {
+    $('song').hidden = false;
+    $('song').textContent = s.song.title + (s.song.difficulty ? ' ' + s.song.difficulty : '');
+  } else {
+    $('song').hidden = true;
+  }
+  const status = $('status');
+  if (s.state === 'result') {
+    status.textContent = 'RESULT';
+    status.className = 'done';
+  } else if (s.ap_alive) {
+    status.textContent = 'AP継続中';
+    status.className = 'ap';
+  } else if (s.fc_alive) {
+    status.textContent = 'FC継続中';
+    status.className = 'fc';
+  } else {
+    status.textContent = 'FC終了';
+    status.className = 'done';
+  }
+  $('loss').innerHTML = '-' + loss + ' <small>失点' +
+    (s.state === 'result' ? '（確定）' : '') + '</small>';
+  $('breakdown').innerHTML =
+    '<span class="great">GREAT ' + (counts.GREAT || 0) + '</span> ' +
+    '<span class="good">GOOD ' + (counts.GOOD || 0) + '</span> ' +
+    '<span class="bad">BAD ' + (counts.BAD || 0) + '</span> ' +
+    '<span class="miss">MISS ' + (counts.MISS || 0) + '</span>';
+}
+function connect() {
+  const ws = new WebSocket('ws://' + location.host + '/ws');
+  ws.onopen = () => { $('conn').textContent = ''; };
+  ws.onmessage = ev => render(JSON.parse(ev.data));
+  ws.onclose = () => {
+    $('conn').textContent = 'reconnecting…';
+    setTimeout(connect, 1000);
+  };
+}
+connect();
+</script>
+</body>
+</html>
