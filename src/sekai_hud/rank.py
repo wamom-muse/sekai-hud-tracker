@@ -97,8 +97,12 @@ def diff_offset(warped_half: np.ndarray) -> float | None:
             & (band[:, :, 1] > 120))
     if orange.sum() < 400 or blue.sum() < 400:
         return None
-    oc = np.where(orange.any(axis=0))[0]
-    bc = np.where(blue.any(axis=0))[0]
+    # Majority columns only: background colours in the band otherwise
+    # stretch the boundary to the edges (graph saturating).
+    oc = np.where(orange.mean(axis=0) > 0.5)[0]
+    bc = np.where(blue.mean(axis=0) > 0.5)[0]
+    if len(oc) == 0 or len(bc) == 0:
+        return None
     boundary = (oc.max() + bc.min()) / 2 + 125  # half-size x
     centre = 263  # canonical 526; 0 often read as -1 at 265
     return float(boundary - centre)
@@ -122,16 +126,16 @@ def read_rank_result(warped: np.ndarray,
     gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
     white = np.where(gray > 200, 255, 0).astype(np.uint8)
     outcome = None
-    # DRAW shows on both banners (and centre-screen just before the
-    # result), so check it first; rendered template, unverified live.
+    # DRAW shows on both banners.  The WIN template also matches a
+    # DRAW banner, so compare scores instead of checking in order.
+    draw_score = 0.0
     draw_tpl = _tpl("rank_draw.png")
     if draw_tpl is not None:
-        for roi in (white[40:210, 150:800], white[40:210, 1600:2300]):
-            if float(cv2.matchTemplate(roi, draw_tpl,
-                                       cv2.TM_CCOEFF_NORMED).max()) > 0.5:
-                outcome = "DRAW"
-                break
-    if outcome is None:
+        draw_score = min(
+            float(cv2.matchTemplate(roi, draw_tpl,
+                                    cv2.TM_CCOEFF_NORMED).max())
+            for roi in (white[40:210, 150:900], white[40:210, 1500:2300]))
+    if True:
         # Compare both: the WIN template can score >0.55 on a LOSE
         # banner through the camera, so first-match wins is wrong.
         scores = {}
@@ -142,7 +146,10 @@ def read_rank_result(warped: np.ndarray,
                 continue
             scores[label] = float(cv2.matchTemplate(
                 white[40:210, 150:800], tpl, cv2.TM_CCOEFF_NORMED).max())
-        if scores:
+        if draw_score > 0.45 and draw_score >= max(
+                scores.values(), default=0) - 0.1:
+            outcome = "DRAW"
+        elif scores:
             best = max(scores, key=scores.get)
             if scores[best] > 0.55:
                 outcome = best
